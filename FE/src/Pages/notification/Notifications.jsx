@@ -1,11 +1,12 @@
 
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   STORAGE_KEY,
   UPDATE_EVENT,
   PREFS_EVENT,
+  PREFS_KEY,
   NOTIFICATION_PREF_OPTIONS,
   getSavedNotifications,
   getNotificationPreferences,
@@ -122,8 +123,9 @@ function Notifications() {
   const [activeTab, setActiveTab] = useState("all");
   const [searchText, setSearchText] = useState("");
   const [activeType, setActiveType] = useState("all");
-  const [showSettings, setShowSettings] = useState(false);
   const [preferences, setPreferences] = useState(getNotificationPreferences);
+  const [preferenceStatus, setPreferenceStatus] = useState("");
+  const [searchParams] = useSearchParams();
 
   const [, setClock] = useState(0);
 
@@ -143,8 +145,10 @@ useEffect(() => {
       key === null ||
       key === STORAGE_KEY ||
       key === PROFILE_KEY ||
+      key === PREFS_KEY ||
       key?.startsWith(`${STORAGE_KEY}_`) ||
-      key?.startsWith(`${PROFILE_KEY}_`)
+      key?.startsWith(`${PROFILE_KEY}_`) ||
+      key?.startsWith(`${PREFS_KEY}_`)
     ) {
       refreshData();
     }
@@ -221,6 +225,31 @@ useEffect(() => {
     );
   };
 }, []);
+
+useEffect(() => {
+  if (searchParams.get("settings") !== "1") return;
+
+  document.getElementById("notification-settings")?.scrollIntoView({
+    behavior: "smooth",
+    block: "start",
+  });
+}, [searchParams]);
+
+const updatePreference = (key, enabled) => {
+  const next = {
+    ...preferences,
+    [key]: enabled,
+  };
+
+  setPreferences(next);
+
+  const saved = saveNotificationPreferences(next);
+  setPreferenceStatus(
+    saved
+      ? "Đã lưu tùy chọn thông báo."
+      : "Không thể lưu tùy chọn thông báo.",
+  );
+};
 
  // KIỂM TRA NGƯỜI GỬI LÀ TÀI KHOẢN HIỆN TẠI
 const isCurrentUser = (item) => {
@@ -498,7 +527,12 @@ const handleOpenNotification = (item) => {
           <button
             type="button"
             className="notifications-settings-button"
-            onClick={() => setShowSettings((open) => !open)}
+            onClick={() =>
+              document.getElementById("notification-settings")?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              })
+            }
           >
             Cài đặt thông báo
           </button>
@@ -523,31 +557,36 @@ const handleOpenNotification = (item) => {
         </div>
       </header>
 
-      {showSettings && (
-        <section className="notification-settings">
-          <h2>Tùy chọn thông báo</h2>
-          <p>Chọn những hoạt động bạn muốn nhận thông báo.</p>
-          <div className="notification-settings-list">
-            {NOTIFICATION_PREF_OPTIONS.map((option) => (
-              <label key={option.key}>
+      <section className="notification-settings" id="notification-settings">
+        <div className="notification-settings-heading">
+          <h2>Cài đặt thông báo</h2>
+          <p>Bật hoặc tắt từng loại. Tùy chọn được lưu cho tài khoản đang đăng nhập.</p>
+          {preferenceStatus && <small>{preferenceStatus}</small>}
+        </div>
+        <div className="notification-settings-list">
+          {NOTIFICATION_PREF_OPTIONS.map((option) => {
+            const enabled = preferences[option.key] !== false;
+
+            return (
+              <label key={option.key} className="notification-setting-row">
+                <span>
+                  <strong>{option.label}</strong>
+                  <small>{enabled ? "Đang bật" : "Đang tắt"}</small>
+                </span>
                 <input
                   type="checkbox"
-                  checked={preferences[option.key] !== false}
-                  onChange={(event) => {
-                    const next = {
-                      ...preferences,
-                      [option.key]: event.target.checked,
-                    };
-                    setPreferences(next);
-                    saveNotificationPreferences(next);
-                  }}
+                  role="switch"
+                  aria-label={option.label}
+                  checked={enabled}
+                  onChange={(event) =>
+                    updatePreference(option.key, event.target.checked)
+                  }
                 />
-                <span>{option.label}</span>
               </label>
-            ))}
-          </div>
-        </section>
-      )}
+            );
+          })}
+        </div>
+      </section>
 
       {/* DANH SÁCH THÔNG BÁO */}
       <div className="notifications-card">

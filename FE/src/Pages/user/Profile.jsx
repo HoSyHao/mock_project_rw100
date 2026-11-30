@@ -788,6 +788,26 @@ if (
       </Link>
 
       <Link
+        to="/notifications?settings=1"
+        className="profile-setting-item"
+      >
+        <span className="profile-setting-icon">
+          🔔
+        </span>
+
+        <div className="profile-setting-text">
+          <strong>Cài đặt thông báo</strong>
+          <small>
+            Chọn loại hoạt động bạn muốn nhận
+          </small>
+        </div>
+
+        <span className="profile-setting-arrow">
+          ›
+        </span>
+      </Link>
+
+      <Link
         to="/blocked-users"
         className="profile-setting-item"
       >
