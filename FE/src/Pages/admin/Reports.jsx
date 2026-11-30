@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { NavLink, Navigate } from "react-router-dom";
 
 import {
   ACCOUNT_EVENT,
@@ -729,6 +729,10 @@ if (!isAdmin(currentAdmin)) {
     <p>
       Kiểm tra và xử lý các bài viết bị báo cáo.
     </p>
+    <nav className="admin-nav">
+      <NavLink to="/admin/reports">Báo cáo</NavLink>
+      <NavLink to="/admin/users">Người dùng</NavLink>
+    </nav>
   </div>
 
   <div className="admin-header-right">

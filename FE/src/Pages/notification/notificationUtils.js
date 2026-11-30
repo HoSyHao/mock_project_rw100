@@ -191,7 +191,10 @@ export function addNotification({
 
         const preferences = getNotificationPreferences(receiverId);
 
-        if (preferences[preferenceKeyFor(type)] === false) {
+        if (
+            type !== "admin_warning" &&
+            preferences[preferenceKeyFor(type)] === false
+        ) {
             return null;
         }
 

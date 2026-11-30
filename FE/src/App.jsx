@@ -33,6 +33,7 @@ import BlockedUsers from "./Pages/social/BlockedUsers";
 
 import Notifications from "./Pages/notification/Notifications";
 import Reports from "./Pages/admin/Reports";
+import Users from "./Pages/admin/Users";
 
 import {
   Stories,
@@ -300,6 +301,11 @@ function App() {
             <Route
               path="/admin/reports"
               element={<Reports />}
+            />
+
+            <Route
+              path="/admin/users"
+              element={<Users />}
             />
 
           </Route>

@@ -11560,6 +11560,127 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   display: none;
 }
 
+.admin-nav {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.admin-nav a {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #eef2ff;
+  color: #1e3a8a;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.admin-nav a.active {
+  background: #1877f2;
+  color: white;
+}
+
+.admin-user-table-wrap,
+.admin-audit {
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  margin-top: 16px;
+  overflow: hidden;
+}
+
+.admin-user-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.admin-user-table th,
+.admin-user-table td {
+  padding: 14px 16px;
+  text-align: left;
+  border-bottom: 1px solid #eef0f3;
+  vertical-align: top;
+}
+
+.admin-user-table th {
+  background: #f8fafc;
+  font-size: 13px;
+  color: #475569;
+}
+
+.admin-user-table small {
+  display: block;
+  margin-top: 4px;
+  color: #64748b;
+}
+
+.admin-user-status {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-user-status.active {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.admin-user-status.locked {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.admin-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-user-actions button {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: #e7f3ff;
+  color: #1877f2;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-audit {
+  padding: 16px 18px 8px;
+}
+
+.admin-audit-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.admin-audit h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.admin-audit ul {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.admin-audit li {
+  display: grid;
+  gap: 3px;
+  padding: 12px 0;
+  border-top: 1px solid #eef0f3;
+}
+
+.admin-audit small {
+  color: #64748b;
+}
+
 .reaction-picker.menu {
   position: relative;
   display: flex;

@@ -156,6 +156,13 @@ export function loginMockAccount(email, password) {
         };
     }
 
+    if (!isStoredAccountActive(account.id)) {
+        return {
+            success: false,
+            message: "Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên.",
+        };
+    }
+
     if (!setCurrentAccount(account.id)) {
         return {
             success: false,
@@ -171,7 +178,22 @@ export function loginMockAccount(email, password) {
 
 // CHUYỂN ĐỔI TÀI KHOẢN
 export function switchMockAccount(id) {
+    if (!isStoredAccountActive(id)) {
+        return false;
+    }
+
     return setCurrentAccount(id);
+}
+
+export function isStoredAccountActive(accountId) {
+    try {
+        const saved = JSON.parse(
+            localStorage.getItem("miniSocialUserStatus") || "{}",
+        );
+        return saved?.[String(accountId)]?.isActive !== false;
+    } catch {
+        return true;
+    }
 }
 
 // ĐĂNG XUẤT
