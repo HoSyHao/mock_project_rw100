@@ -36,6 +36,7 @@ public class OAuthLoginHandlers implements AuthenticationSuccessHandler, Authent
     private final AllowedOriginPolicy allowedOriginPolicy;
     private final String callbackUrl;
     private final Environment environment;
+    private final boolean oauthEnabled;
 
     public OAuthLoginHandlers(
             OAuthIdentityService oauthIdentityService,
@@ -43,17 +44,22 @@ public class OAuthLoginHandlers implements AuthenticationSuccessHandler, Authent
             AuthCookieService authCookieService,
             AllowedOriginPolicy allowedOriginPolicy,
             @Value("${app.auth.oauth.callback-url:${app.frontend-url}/oauth/callback}") String callbackUrl,
-            Environment environment) {
+            Environment environment,
+            @Value("${app.auth.oauth.enabled:false}") boolean oauthEnabled) {
         this.oauthIdentityService = oauthIdentityService;
         this.authService = authService;
         this.authCookieService = authCookieService;
         this.allowedOriginPolicy = allowedOriginPolicy;
         this.callbackUrl = callbackUrl;
         this.environment = environment;
+        this.oauthEnabled = oauthEnabled;
     }
 
     @PostConstruct
     void validateCallbackUrl() {
+        if (!oauthEnabled) {
+            return;
+        }
         URI callback;
         try {
             callback = URI.create(callbackUrl);
