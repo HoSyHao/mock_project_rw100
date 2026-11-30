@@ -80,6 +80,7 @@ export function toStoryView(story, currentUserId) {
     media: story.mediaUrl || "",
     mediaType: story.mediaType === "VIDEO" ? "video/*" : story.mediaType === "IMAGE" ? "image/*" : "",
     privacy: { PUBLIC: "public", FRIENDS: "friends", PRIVATE: "private" }[story.visibility] || "public",
+    color: story.color || "#2563eb",
     viewedBy: viewedByCurrentUser ? [currentUserId] : [],
   };
 }

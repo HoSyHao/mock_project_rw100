@@ -11835,6 +11835,61 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   cursor: pointer;
 }
 
+.message-react-wrap,
+.story-react-row {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.message-react-heart {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.message-react-wrap .reaction-picker.inline {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 6;
+  width: max-content;
+  margin-top: 0;
+  background: #fff;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  padding: 4px 6px;
+}
+
+.message-row.mine .message-react-wrap .reaction-picker.inline,
+.story-react-row .message-react-wrap .reaction-picker.inline {
+  left: auto;
+  right: 0;
+}
+
+.story-react-row {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0;
+}
+
+.message-group-members {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.message-group-members label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .reaction-chips {
   display: flex;
   flex-wrap: wrap;

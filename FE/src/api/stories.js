@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost, pageParams, toFormData } from "./apiResponse";
+import { apiDelete, apiGet, apiPost, apiPut, pageParams, toFormData } from "./apiResponse";
 
 export const getStories = (options = {}) => apiGet("/stories", { params: pageParams(options) });
 export const getUserStories = (authorId, options = {}) =>
@@ -10,3 +10,6 @@ export const recordStoryView = (storyId) => apiPost(`/stories/${storyId}/view`);
 export const getStoryViewers = (storyId, options = {}) =>
   apiGet(`/stories/${storyId}/views`, { params: pageParams(options) });
 export const deleteStory = (storyId) => apiDelete(`/stories/${storyId}`);
+export const setStoryReaction = (storyId, reactionType) =>
+  apiPut(`/stories/${storyId}/reaction`, { reactionType });
+export const removeStoryReaction = (storyId) => apiDelete(`/stories/${storyId}/reaction`);

@@ -8,8 +8,9 @@ import ReactionPicker, { ReactionChips } from "../Components/ReactionPicker";
 import { getFriends, getFriendSuggestions, getSentFriendRequests, getReceivedFriendRequests, sendFriendRequest as sendFriendRequestApi, cancelFriendRequest as cancelFriendRequestApi } from "../api/friends";
 import { searchUsers } from "../api/users";
 import { getFeed } from "../api/posts";
-import { createStory as createStoryApi, createStoryWithMedia, getStories, recordStoryView, deleteStory } from "../api/stories";
-import { getConversations, openDirectConversation, getMessages, sendMessage, sendMediaMessage, markConversationRead, setMessageReaction, removeMessageReaction } from "../api/messages";
+import { createStory as createStoryApi, createStoryWithMedia, getStories, recordStoryView, deleteStory, setStoryReaction, removeStoryReaction } from "../api/stories";
+import { getConversations, openDirectConversation, createGroupConversation, getMessages, sendMessage, sendMediaMessage, markConversationRead, setMessageReaction, removeMessageReaction } from "../api/messages";
+import { reactionOf } from "../utils/reactions";
 
 function useCurrentProfile() {
   const { user } = useAuth();
@@ -135,6 +136,7 @@ const isStorySeen = (story) => {
 
   // TẠO TIN
   const [isCreating, setIsCreating] = useState(false);
+  const [showStoryReactions, setShowStoryReactions] = useState(false);
   const [text, setText] = useState("");
   const [media, setMedia] = useState("");
   const [mediaType, setMediaType] = useState("");
@@ -173,6 +175,16 @@ const isStorySeen = (story) => {
     window.addEventListener("focus", refreshStories);
     return () => window.removeEventListener("focus", refreshStories);
   }, [refreshStories]);
+
+  useEffect(() => {
+    if (!showStoryReactions) return undefined;
+    const close = (event) => {
+      if (event.target.closest(".message-react-wrap")) return;
+      setShowStoryReactions(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [showStoryReactions]);
 
   // CHỌN ẢNH HOẶC VIDEO
   const handleMediaChange = (event) => {
@@ -265,12 +277,27 @@ const isStorySeen = (story) => {
     }
   };
 
+  const handleReactStory = async (story, type) => {
+    try {
+      const result = story.currentUserReaction === type
+        ? await removeStoryReaction(story.id)
+        : await setStoryReaction(story.id, type);
+      const next = toStoryView(result, currentUserId);
+      setActive(next);
+      setStories((items) => items.map((item) => String(item.id) === String(story.id) ? next : item));
+      setShowStoryReactions(false);
+    } catch (error) {
+      alert(getApiErrorMessage(error));
+    }
+  };
+
  // XEM TIN
 const handleViewStory = async (story) => {
   if (!story || !canViewStory(story)) {
     alert("Bạn không có quyền xem tin này!");
     return;
   }
+  setShowStoryReactions(false);
   setActive({ ...story, viewedBy: [currentUserId] });
   setStories((items) => items.map((item) => String(item.id) === String(story.id) ? { ...item, viewedBy: [currentUserId] } : item));
   if (!isOwnStory(story)) {
@@ -715,6 +742,28 @@ const myStories = stories.filter(
                 🗑 Xóa tin
               </button>
             )}
+
+            <div className="story-react-row">
+              <ReactionChips entity={active} />
+              <div className="message-react-wrap">
+                <button
+                  type="button"
+                  className="message-react-heart"
+                  aria-label="Cảm xúc"
+                  aria-expanded={showStoryReactions}
+                  onClick={() => setShowStoryReactions((open) => !open)}
+                >
+                  {reactionOf(active.currentUserReaction)?.emoji || "♡"}
+                </button>
+                {showStoryReactions && (
+                  <ReactionPicker
+                    mode="inline"
+                    current={active.currentUserReaction || ""}
+                    onSelect={(type) => handleReactStory(active, type)}
+                  />
+                )}
+              </div>
+            </div>
 
             <button
               type="button"
@@ -1329,6 +1378,10 @@ export function Messages() {
   const [images, setImages] = useState([]);
   const [newContact, setNewContact] = useState("");
   const [showNewChat, setShowNewChat] = useState(false);
+  const [showNewGroup, setShowNewGroup] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [groupMembers, setGroupMembers] = useState([]);
+  const [reactionMenuId, setReactionMenuId] = useState(null);
   const [searchText, setSearchText] = useState("");
   const [isLoadingImages, setIsLoadingImages] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -1368,6 +1421,7 @@ export function Messages() {
   const conversationForUser = (userId) => conversations.find((item) => String(item.otherParticipant?.id) === String(userId));
   const contacts = [...friends];
   conversations.forEach((item) => {
+    if (!item.otherParticipant) return;
     const user = toFriendView({ user: item.otherParticipant }, "accepted");
     if (user && !contacts.some((person) => String(person.id) === String(user.id))) contacts.push(user);
   });
@@ -1375,7 +1429,34 @@ export function Messages() {
   contacts.sort((a, b) => (Date.parse(conversationForUser(b.id)?.lastMessageAt) || 0) - (Date.parse(conversationForUser(a.id)?.lastMessageAt) || 0));
   const filteredContacts = contacts.filter((person) => normalizeText(`${person.name} ${person.username}`).includes(normalizeText(searchText)));
   const selectedConversation = conversations.find((item) => String(item.id) === selected);
-  const selectedPerson = selectedConversation ? toFriendView({ user: selectedConversation.otherParticipant }, "accepted") : null;
+  const selectedIsGroup = selectedConversation?.conversationType === "GROUP";
+  const selectedPerson = selectedIsGroup
+    ? { id: selectedConversation.id, fullName: selectedConversation.title || "Nhóm", name: selectedConversation.title || "Nhóm", avatar: "" }
+    : selectedConversation ? toFriendView({ user: selectedConversation.otherParticipant }, "accepted") : null;
+  const groupRows = conversations
+    .filter((item) => item.conversationType === "GROUP")
+    .map((item) => ({
+      key: `group-${item.id}`,
+      isGroup: true,
+      conversationId: item.id,
+      name: item.title || "Nhóm",
+      username: "nhóm",
+      profile: { fullName: item.title || "Nhóm", avatar: "" },
+      lastMessage: item.lastMessage,
+    }));
+  const personRows = filteredContacts.map((person) => ({
+    key: `user-${person.id}`,
+    isGroup: false,
+    userId: person.id,
+    conversationId: conversationForUser(person.id)?.id,
+    name: person.name,
+    username: person.username,
+    profile: person,
+    lastMessage: conversationForUser(person.id)?.lastMessage || null,
+  }));
+  const chatRows = [...groupRows, ...personRows].filter((row) =>
+    normalizeText(`${row.name} ${row.username}`).includes(normalizeText(searchText))
+  );
   const conversation = messages;
 
   const getLastMessage = (userId) => conversationForUser(userId)?.lastMessage || null;
@@ -1414,6 +1495,16 @@ export function Messages() {
     const list = messageListRef.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [selected, messages]);
+
+  useEffect(() => {
+    if (!reactionMenuId) return undefined;
+    const close = (event) => {
+      if (event.target.closest(".message-react-wrap")) return;
+      setReactionMenuId(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [reactionMenuId]);
 
   const selectConversation = useCallback(async (userId) => {
     const targetId = String(userId);
@@ -1541,10 +1632,12 @@ export function Messages() {
     <button
       type="button"
       className="message-new-group"
-      disabled
-      title="Backend hiện chưa hỗ trợ hội thoại nhóm"
+      onClick={() => {
+        setShowNewGroup((value) => !value);
+        setShowNewChat(false);
+      }}
     >
-      👥 Nhóm (chưa hỗ trợ)
+      👥 Tạo nhóm
     </button>
   </div>
 </div>
@@ -1624,49 +1717,96 @@ export function Messages() {
             </form>
           )}
 
+          {showNewGroup && (
+            <form
+              className="message-new-chat-form"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (!groupName.trim() || groupMembers.length === 0) {
+                  alert("Nhập tên nhóm và chọn ít nhất một bạn bè.");
+                  return;
+                }
+                try {
+                  const item = await createGroupConversation({
+                    title: groupName.trim(),
+                    memberIds: groupMembers.map(Number),
+                  });
+                  setConversations((current) => [item, ...current.filter((entry) => String(entry.id) !== String(item.id))]);
+                  setSelected(String(item.id));
+                  setShowNewGroup(false);
+                  setGroupName("");
+                  setGroupMembers([]);
+                  setDraft("");
+                  setImages([]);
+                } catch (error) {
+                  alert(getApiErrorMessage(error));
+                }
+              }}
+            >
+              <label htmlFor="new-group-name">Tên nhóm</label>
+              <input
+                id="new-group-name"
+                value={groupName}
+                maxLength={100}
+                onChange={(event) => setGroupName(event.target.value)}
+                required
+              />
+              <div className="message-group-members">
+                {friends.map((person) => (
+                  <label key={person.id}>
+                    <input
+                      type="checkbox"
+                      checked={groupMembers.includes(String(person.id))}
+                      onChange={() => setGroupMembers((current) => current.includes(String(person.id))
+                        ? current.filter((id) => id !== String(person.id))
+                        : [...current, String(person.id)])}
+                    />
+                    {person.name}
+                  </label>
+                ))}
+              </div>
+              <div>
+                <button type="submit">Tạo nhóm</button>
+                <button type="button" className="message-cancel" onClick={() => setShowNewGroup(false)}>Hủy</button>
+              </div>
+            </form>
+          )}
+
           {/* DANH SÁCH */}
           <div className="message-contact-list">
 
-            {filteredContacts.length === 0 && (
+            {chatRows.length === 0 && (
               <div className="message-no-contacts">
                 <span>💬</span>
                 <p>Không tìm thấy cuộc trò chuyện</p>
               </div>
             )}
 
-            {filteredContacts.map((person) => {
-              const lastMessage = getLastMessage(
-  person.id
-);
+            {chatRows.map((row) => {
+              const lastMessage = row.lastMessage;
+              const preview = lastMessage?.content
+                ? lastMessage.content
+                : lastMessage?.mediaUrl
+                  ? (lastMessage.mediaType === "VIDEO" ? "Đã gửi video" : "Đã gửi hình ảnh")
+                  : row.isGroup ? "Nhóm mới" : getLastMessageText(row.userId);
 
               return (
                 <button
                   type="button"
-                  key={person.id}
-                  className={selected === String(conversationForUser(person.id)?.id || "") ? "selected" : ""}
-                  onClick={() =>
-                    selectConversation(person.id)
-                  }
+                  key={row.key}
+                  className={selected === String(row.conversationId || "") ? "selected" : ""}
+                  onClick={() => row.isGroup ? setSelected(String(row.conversationId)) : selectConversation(row.userId)}
                 >
-                  <span
-  className={`person-avatar small ${person.color || "blue"}`}
->
-  <ProfileAvatar profile={person} />
-</span>
-
-                  <span className="message-contact-info">
-                    <b>{person.name}</b>
-
-                    <small>
-                      {getLastMessageText(person.id)}
-                    </small>
+                  <span className="person-avatar small blue">
+                    <ProfileAvatar profile={row.profile} />
                   </span>
-
-                  {lastMessage && (
+                  <span className="message-contact-info">
+                    <b>{row.name}</b>
+                    <small>{row.isGroup ? "Nhóm" : ""} {preview}</small>
+                  </span>
+                  {lastMessage?.createdAt && (
                     <span className="message-contact-time">
-                      {lastMessage.createdAt
-                        ? new Date(lastMessage.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
-                        : ""}
+                      {new Date(lastMessage.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                     </span>
                   )}
                 </button>
@@ -1682,10 +1822,7 @@ export function Messages() {
             <>
               {/* HEADER CUỘC TRÒ CHUYỆN */}
               <header className="message-conversation-heading">
-  <Link
-    to={`/profile?userId=${selected}`}
-    className="person-avatar small"
-  >
+  <span className="person-avatar small">
     <ProfileAvatar
       profile={
         selectedPerson || {
@@ -1694,15 +1831,21 @@ export function Messages() {
         }
       }
     />
-  </Link>
+  </span>
 
   <div className="message-heading-info">
-    <Link to={`/profile?userId=${selected}`}>
+    {selectedIsGroup ? (
       <b>{selectedPerson?.name}</b>
-    </Link>
+    ) : (
+      <Link to={`/profile?userId=${selectedPerson?.id || ""}`}>
+        <b>{selectedPerson?.name}</b>
+      </Link>
+    )}
 
     <small>
-      Cuộc trò chuyện cá nhân
+      {selectedIsGroup
+        ? (selectedConversation.participants || []).map((member) => member.fullName).filter(Boolean).join(", ")
+        : "Cuộc trò chuyện cá nhân"}
     </small>
   </div>
 </header>
@@ -1735,7 +1878,7 @@ export function Messages() {
                       {/* AVATAR */}
                      <div className="message-sender-avatar">
   <ProfileAvatar
-    profile={mine ? profile : selectedPerson}
+    profile={mine ? profile : (toUserView(message.sender) || selectedPerson)}
   />
 </div>
 
@@ -1795,16 +1938,32 @@ export function Messages() {
                             Trả lời: {message.replyTo.content || (message.replyTo.mediaType === "VIDEO" ? "Video" : "Ảnh")}
                           </small>
                         )}
-                        <ReactionChips entity={message} onSelect={(type) => reactToMessage(message, type)} />
+                        <ReactionChips entity={message} />
                         <div className="message-actions">
                           <button type="button" onClick={() => setReplyTo(message)}>
                             Trả lời
                           </button>
-                          <ReactionPicker
-                            mode="inline"
-                            current={message.currentUserReaction || ""}
-                            onSelect={(type) => reactToMessage(message, type)}
-                          />
+                          <div className="message-react-wrap">
+                            <button
+                              type="button"
+                              className="message-react-heart"
+                              aria-label="Cảm xúc"
+                              aria-expanded={String(reactionMenuId) === String(message.id)}
+                              onClick={() => setReactionMenuId((current) => String(current) === String(message.id) ? null : message.id)}
+                            >
+                              {reactionOf(message.currentUserReaction)?.emoji || "♡"}
+                            </button>
+                            {String(reactionMenuId) === String(message.id) && (
+                              <ReactionPicker
+                                mode="inline"
+                                current={message.currentUserReaction || ""}
+                                onSelect={(type) => {
+                                  setReactionMenuId(null);
+                                  reactToMessage(message, type);
+                                }}
+                              />
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>

@@ -3,6 +3,8 @@ import { apiDelete, apiGet, apiPost, apiPut, pageParams, toFormData } from "./ap
 export const getConversations = (options = {}) =>
   apiGet("/conversations", { params: pageParams(options) });
 export const openDirectConversation = (userId) => apiPut(`/conversations/direct/${userId}`);
+export const createGroupConversation = ({ title, memberIds }) =>
+  apiPost("/conversations/groups", { title, memberIds });
 export const getMessages = (conversationId, options = {}) =>
   apiGet(`/conversations/${conversationId}/messages`, { params: pageParams({ size: 30, ...options }) });
 export const sendMessage = (conversationId, content, replyToMessageId) =>
