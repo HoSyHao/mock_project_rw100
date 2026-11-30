@@ -1,6 +1,7 @@
 FROM maven:3.9.16-eclipse-temurin-21-noble AS build
 WORKDIR /workspace
 COPY pom.xml .
+COPY lombok.config .
 COPY src ./src
 RUN mvn --batch-mode --no-transfer-progress -DskipTests package
 
