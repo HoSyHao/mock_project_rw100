@@ -1,5 +1,6 @@
 ALTER TABLE reports
     DROP INDEX uk_reports_post_reporter,
+    ADD INDEX idx_reports_post_id (post_id),
     MODIFY COLUMN post_id BIGINT NULL,
     ADD COLUMN comment_id BIGINT NULL AFTER post_id,
     ADD COLUMN reviewed_by BIGINT NULL AFTER reporter_id,
@@ -7,6 +8,7 @@ ALTER TABLE reports
     ADD COLUMN review_note VARCHAR(1000) NULL AFTER reviewed_at;
 
 CREATE UNIQUE INDEX uk_reports_post_reporter ON reports (post_id, reporter_id);
+ALTER TABLE reports DROP INDEX idx_reports_post_id;
 CREATE UNIQUE INDEX uk_reports_comment_reporter ON reports (comment_id, reporter_id);
 CREATE INDEX idx_reports_reviewer_created ON reports (reviewed_by, reviewed_at);
 
