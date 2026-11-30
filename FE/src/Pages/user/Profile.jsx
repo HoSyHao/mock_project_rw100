@@ -16,8 +16,20 @@ import {
   FRIEND_EVENT,
   BLOCKED_EVENT,
   getFriendIds,
+  getFriendStatus,
+  getRelationship,
   isBlockedBetween,
+  sendFriendRequest,
+  cancelFriendRequest,
+  acceptFriendRequest,
+  rejectFriendRequest,
+  unfriendUser,
 } from "../../utils/friendUtils";
+import {
+  USER_REPORT_REASONS,
+  reportUser,
+  reportPost,
+} from "../../utils/userReports";
 
 const PROFILE_KEY = "miniSocialProfile";
 const PROFILE_EVENT = "miniSocialProfileUpdated";
@@ -275,13 +287,31 @@ function getPostAuthorProfile(post) {
   };
 }
 
-// LẤY DANH SÁCH HÌNH ẢNH BÀI VIẾT
-function getPostImages(post) {
-  if (Array.isArray(post.images) && post.images.length) {
-    return post.images;
+function getPostMedia(post) {
+  if (Array.isArray(post?.media)) {
+    return post.media
+      .map((item) => {
+        if (typeof item === "string") {
+          return { type: "image", src: item };
+        }
+
+        if (!item?.src) return null;
+
+        return {
+          type: item.type === "video" ? "video" : "image",
+          src: item.src,
+        };
+      })
+      .filter(Boolean);
   }
 
-  return post.image ? [post.image] : [];
+  if (Array.isArray(post?.images)) {
+    return post.images
+      .filter(Boolean)
+      .map((src) => ({ type: "image", src }));
+  }
+
+  return post?.image ? [{ type: "image", src: post.image }] : [];
 }
 
 function Profile() {
@@ -290,6 +320,9 @@ function Profile() {
   const [currentAccount, setCurrentAccount] =
     useState(readCurrentAccount);
 
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState(USER_REPORT_REASONS[0]);
+  const [reportNote, setReportNote] = useState("");
   const [refreshVersion, setRefreshVersion] =
     useState(0);
 
@@ -402,6 +435,111 @@ const posts = readProfilePosts(
   currentAccount
 );
 
+const friendStatus =
+  refreshVersion >= 0 && viewedAccount
+    ? getFriendStatus(viewedAccount.id)
+    : "none";
+const relationship =
+  viewedAccount && currentAccount
+    ? getRelationship(currentAccount.id, viewedAccount.id)
+    : null;
+
+const runFriendAction = (action, successText, failureText) => {
+  if (action()) {
+    alert(successText);
+    return;
+  }
+
+  alert(failureText);
+};
+
+const handleProfileFriend = () => {
+  if (!viewedAccount) return;
+
+  if (friendStatus === "none") {
+    runFriendAction(
+      () => sendFriendRequest(viewedAccount.id),
+      "Đã gửi lời mời kết bạn.",
+      "Không thể gửi lời mời kết bạn!",
+    );
+    return;
+  }
+
+  if (friendStatus === "sent" && relationship) {
+    runFriendAction(
+      () => cancelFriendRequest(relationship.id),
+      "Đã hủy lời mời kết bạn.",
+      "Không thể hủy lời mời!",
+    );
+    return;
+  }
+
+  if (friendStatus === "accepted" && relationship) {
+    const confirmed = window.confirm(
+      `Bạn có chắc muốn hủy kết bạn với ${viewedAccount.fullName}?`,
+    );
+
+    if (!confirmed) return;
+
+    runFriendAction(
+      () => unfriendUser(relationship.id),
+      `Đã hủy kết bạn với ${viewedAccount.fullName}.`,
+      "Không thể hủy kết bạn!",
+    );
+  }
+};
+
+const handleSubmitUserReport = (event) => {
+  event.preventDefault();
+
+  const result = reportUser({
+    reporterId: currentAccount.id,
+    targetId: viewedAccount?.id,
+    reason: reportReason,
+    note: reportNote,
+  });
+
+  if (result === "pending") {
+    alert("Bạn đã báo cáo người dùng này và báo cáo đang chờ xử lý.");
+    return;
+  }
+
+  if (!result) {
+    alert("Không thể gửi báo cáo!");
+    return;
+  }
+
+  setReportOpen(false);
+  setReportNote("");
+  alert("Đã gửi báo cáo người dùng. Quản trị viên sẽ xem xét.");
+};
+
+const handleReportProfilePost = (post) => {
+  const reason = window.prompt(
+    "Lý do báo cáo bài viết (Spam, Quấy rối, Nội dung không phù hợp, Lý do khác):",
+    "Nội dung không phù hợp",
+  );
+
+  if (!reason) return;
+
+  const result = reportPost({
+    reporter: currentAccount,
+    post,
+    reason,
+  });
+
+  if (result === "pending") {
+    alert("Bạn đã báo cáo bài viết này và báo cáo đang chờ xử lý.");
+    return;
+  }
+
+  alert(
+    result
+      ? "Đã gửi báo cáo bài viết."
+      : "Không thể báo cáo bài viết này!",
+  );
+};
+
 // KHÔNG HIỂN THỊ HỒ SƠ KHI KHÔNG CÓ QUYỀN
 if (
   !isUser(getCurrentAccount()) ||
@@ -471,24 +609,76 @@ if (
           <span className="profile-badge">Thành viên</span>
           {/* TƯƠNG TÁC VỚI NGƯỜI DÙNG KHÁC */}
 {!isOwnProfile && (
-  <div className="profile-user-actions">
+  <div className="profile-user-actions" key={refreshVersion}>
+    {friendStatus === "accepted" ? (
+      <button
+        type="button"
+        className="profile-unfriend-button"
+        onClick={handleProfileFriend}
+      >
+        Hủy kết bạn
+      </button>
+    ) : friendStatus === "sent" ? (
+      <button
+        type="button"
+        className="profile-unfriend-button"
+        onClick={handleProfileFriend}
+      >
+        Hủy lời mời
+      </button>
+    ) : friendStatus === "received" && relationship ? (
+      <>
+        <button
+          type="button"
+          className="profile-add-friend-button"
+          onClick={() =>
+            runFriendAction(
+              () => acceptFriendRequest(relationship.id),
+              "Đã chấp nhận lời mời kết bạn.",
+              "Không thể chấp nhận lời mời!",
+            )
+          }
+        >
+          Chấp nhận
+        </button>
+        <button
+          type="button"
+          className="profile-unfriend-button"
+          onClick={() =>
+            runFriendAction(
+              () => rejectFriendRequest(relationship.id),
+              "Đã từ chối lời mời kết bạn.",
+              "Không thể từ chối lời mời!",
+            )
+          }
+        >
+          Từ chối
+        </button>
+      </>
+    ) : (
+      <button
+        type="button"
+        className="profile-add-friend-button"
+        onClick={handleProfileFriend}
+      >
+        👥 Kết bạn
+      </button>
+    )}
 
     <Link
-      to={`/search-users?q=${encodeURIComponent(
-        viewedAccount?.username || viewedName
-      )}`}
-      className="profile-add-friend-button"
+      to={`/messages?userId=${viewedAccount.id}`}
+      className="profile-message-button"
     >
-      👥 Kết bạn
+      💬 Nhắn tin
     </Link>
 
-    <Link
-  to={`/messages?userId=${viewedAccount.id}`}
-  className="profile-message-button"
->
-  💬 Nhắn tin
-</Link>
-
+    <button
+      type="button"
+      className="profile-report-button"
+      onClick={() => setReportOpen(true)}
+    >
+      🚩 Báo cáo
+    </button>
   </div>
 )}
         </div>
@@ -603,18 +793,24 @@ if (
         )}
 
         {/* HIỂN THỊ ẢNH BÀI VIẾT */}
-        {(post.images?.length
-          ? post.images
-          : post.image
-            ? [post.image]
-            : []
-        ).map((src, index) => (
-          <img
-            key={index}
-            src={src}
-            alt={`Ảnh bài viết ${index + 1}`}
-          />
-        ))}
+        <div className="profile-post-media">
+          {getPostMedia(post).map((item, index) =>
+            item.type === "video" ? (
+              <video
+                key={`${item.src.slice(0, 24)}-${index}`}
+                src={item.src}
+                controls
+                playsInline
+              />
+            ) : (
+              <img
+                key={`${item.src.slice(0, 24)}-${index}`}
+                src={item.src}
+                alt={`Ảnh bài viết ${index + 1}`}
+              />
+            ),
+          )}
+        </div>
 
         {/* BÀI VIẾT ĐƯỢC CHIA SẺ */}
 {post.isShared && post.originalPost && (
@@ -697,19 +893,19 @@ if (
       <p>📍 {post.originalPost.location}</p>
     )}
 
-    {getPostImages(post.originalPost).length > 0 && (
+    {getPostMedia(post.originalPost).length > 0 && (
       <div className="profile-shared-images">
-
-        {getPostImages(post.originalPost).map(
-          (src, index) => (
+        {getPostMedia(post.originalPost).map((item, index) =>
+          item.type === "video" ? (
+            <video key={index} src={item.src} controls playsInline />
+          ) : (
             <img
               key={index}
-              src={src}
+              src={item.src}
               alt={`Ảnh bài viết gốc ${index + 1}`}
             />
-          )
+          ),
         )}
-
       </div>
     )}
 
@@ -723,12 +919,24 @@ if (
   </div>
 )}
 
-        <Link
-          to={`/feed?postId=${post.id}`}
-          className="profile-view-post"
-        >
-          Xem chi tiết bài viết →
-        </Link>
+        <div className="profile-post-links">
+          <Link
+            to={`/feed?postId=${post.id}`}
+            className="profile-view-post"
+          >
+            Xem bài viết
+          </Link>
+
+          {String(post.authorId) !== String(currentAccount.id) && (
+            <button
+              type="button"
+              className="profile-report-post"
+              onClick={() => handleReportProfilePost(post)}
+            >
+              🚩 Báo cáo bài viết
+            </button>
+          )}
+        </div>
 
       </article>
     ))
@@ -739,6 +947,49 @@ if (
 </section>      
   </div>
       </div>
+
+      {reportOpen && (
+        <div
+          className="profile-report-overlay"
+          onClick={() => setReportOpen(false)}
+        >
+          <form
+            className="profile-report-modal"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={handleSubmitUserReport}
+          >
+            <h3>Báo cáo {viewedAccount.fullName}</h3>
+            <label>
+              Lý do
+              <select
+                value={reportReason}
+                onChange={(event) => setReportReason(event.target.value)}
+              >
+                {USER_REPORT_REASONS.map((reason) => (
+                  <option key={reason} value={reason}>
+                    {reason}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Ghi chú
+              <textarea
+                value={reportNote}
+                maxLength={300}
+                onChange={(event) => setReportNote(event.target.value)}
+                placeholder="Mô tả thêm nếu cần"
+              />
+            </label>
+            <div className="profile-report-actions">
+              <button type="button" onClick={() => setReportOpen(false)}>
+                Hủy
+              </button>
+              <button type="submit">Gửi báo cáo</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

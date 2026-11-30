@@ -100,6 +100,7 @@ function readUsers() {
         id: user.id,
         name: profile.fullName,
         username: profile.username,
+        email: profile.email || "",
         avatar: profile.avatar || "",
         bio: profile.bio || "",
         color: profile.color || "blue",
@@ -364,6 +365,7 @@ const canInteractWithUser = (user) => {
       userId: user.id,
       name: user.name,
       username: user.username,
+      email: user.email || "",
       avatar: user.avatar || "",
       bio: user.bio || "",
       color: user.color || "blue",
@@ -558,7 +560,11 @@ const canInteractWithUser = (user) => {
     {user.name}
   </Link>
 </strong>
-                      <span>@{user.username}</span>
+                      <span>
+                        {user.username && user.username.toLowerCase() !== "unknown"
+                          ? `@${user.username}`
+                          : user.email || "Chưa có email"}
+                      </span>
                       <p>{user.bio}</p>
                       <small>
                         👥 {user.mutualFriends} bạn chung

@@ -69,6 +69,7 @@ function readBlockedUsers() {
         userId,
         name: profile?.fullName || item.name,
         username: profile?.username || item.username,
+        email: profile?.email || item.email || "",
         avatar: profile?.avatar ?? item.avatar ?? "",
         color: profile?.color || item.color || "blue",
         bio: profile?.bio ?? item.bio ?? "",
@@ -534,7 +535,9 @@ const handleUnblockAll = () => {
                   </strong>
 
                   <span>
-                    @{user.username || "unknown"}
+                    {user.username && user.username.toLowerCase() !== "unknown"
+                      ? `@${user.username}`
+                      : user.email || "Chưa có email"}
                   </span>
 
                   <small className="blocked-status-label">

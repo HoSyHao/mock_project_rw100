@@ -7,6 +7,34 @@ import {
 
 export const STORAGE_KEY = "miniSocialNotifications";
 export const UPDATE_EVENT = "miniSocialNotificationsUpdated";
+export const PREFS_KEY = "miniSocialNotificationPreferences";
+export const PREFS_EVENT = "miniSocialNotificationPreferencesUpdated";
+
+export const NOTIFICATION_PREF_OPTIONS = [
+    { key: "like", label: "Lượt thích bài viết" },
+    { key: "comment", label: "Bình luận và trả lời bình luận" },
+    { key: "share", label: "Chia sẻ bài viết" },
+    { key: "friend", label: "Lời mời và kết bạn" },
+    { key: "message", label: "Tin nhắn và trả lời tin" },
+    { key: "story", label: "Tương tác với tin" },
+    { key: "report", label: "Báo cáo" },
+    { key: "system", label: "Thông báo hệ thống" },
+];
+
+const DEFAULT_PREFS = Object.fromEntries(
+    NOTIFICATION_PREF_OPTIONS.map((item) => [item.key, true]),
+);
+
+function preferenceKeyFor(type) {
+    const value = String(type || "other");
+
+    if (value.startsWith("friend")) return "friend";
+    if (NOTIFICATION_PREF_OPTIONS.some((item) => item.key === value)) {
+        return value;
+    }
+
+    return "system";
+}
 
 const PROFILE_KEY = "miniSocialProfile";
 
@@ -161,6 +189,12 @@ export function addNotification({
             return null;
         }
 
+        const preferences = getNotificationPreferences(receiverId);
+
+        if (preferences[preferenceKeyFor(type)] === false) {
+            return null;
+        }
+
         // ĐỌC THÔNG BÁO CỦA NGƯỜI NHẬN
         const notifications = getSavedNotifications(receiverId);
 
@@ -255,6 +289,33 @@ export function deleteNotification(id) {
 // XÓA TẤT CẢ THÔNG BÁO
 export function deleteAllNotifications() {
     return saveNotifications([]);
+}
+
+export function getNotificationPreferences(accountId = getCurrentUserId()) {
+    const saved = readAccountData(PREFS_KEY, {}, accountId);
+
+    return {
+        ...DEFAULT_PREFS,
+        ...(saved && typeof saved === "object" ? saved : {}),
+    };
+}
+
+export function saveNotificationPreferences(
+    preferences,
+    accountId = getCurrentUserId(),
+) {
+    const next = {
+        ...DEFAULT_PREFS,
+        ...preferences,
+    };
+
+    const success = saveAccountData(PREFS_KEY, next, accountId);
+
+    if (success) {
+        window.dispatchEvent(new Event(PREFS_EVENT));
+    }
+
+    return success;
 }
 
 // HIỂN THỊ THỜI GIAN THÔNG BÁO

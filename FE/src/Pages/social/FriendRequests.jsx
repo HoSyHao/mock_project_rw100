@@ -443,7 +443,10 @@ function FriendRequests() {
                       </strong>
 
                       <span>
-                        @{request.username || "unknown"}
+                        {request.username &&
+                        request.username.toLowerCase() !== "unknown"
+                          ? `@${request.username}`
+                          : request.email || "Chưa có email"}
                       </span>
 
                       <small>

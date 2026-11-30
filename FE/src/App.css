@@ -11268,3 +11268,214 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
     padding: 16px;
   }
 }
+
+.profile-unfriend-button,
+.profile-report-button,
+.profile-report-post {
+  border: 1px solid #d0d7e2;
+  background: #fff;
+  color: #1f2937;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.profile-report-button,
+.profile-report-post {
+  color: #b42318;
+}
+
+.profile-post-links,
+.profile-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.profile-post-media video,
+.profile-shared-images video,
+.post-media-grid video,
+.image-preview {
+  width: 100%;
+  max-height: 420px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.post-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.comment-reply {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  margin-left: 12px;
+}
+
+.comment-reply .comment-avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.comment-reply-input {
+  margin-top: 8px;
+}
+
+.modal-close {
+  z-index: 5;
+}
+
+.feed-story-close {
+  z-index: 40;
+}
+
+.feed-story-close-on-screen {
+  z-index: 30;
+}
+
+.feed-story-overlay {
+  flex-direction: column;
+}
+
+.feed-story-dock,
+.story-reply-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: min(520px, 100%);
+  margin-top: 12px;
+}
+
+.feed-story-dock input,
+.story-reply-form input {
+  flex: 1;
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 14px;
+}
+
+.feed-story-reactions {
+  display: flex;
+  gap: 4px;
+}
+
+.feed-story-reactions button,
+.feed-story-dock button,
+.story-reply-form button {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: white;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+
+.story-reply-form button,
+.story-reply-form input {
+  color: #111827;
+  background: #f3f4f6;
+}
+
+.feed-story-reactions button.selected {
+  outline: 2px solid white;
+}
+
+.media-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.media-lightbox img,
+.media-lightbox video {
+  max-width: min(960px, 100%);
+  max-height: 86vh;
+  border-radius: 12px;
+}
+
+.message-image {
+  cursor: zoom-in;
+}
+
+.notification-settings {
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.notification-settings-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.notification-settings-list label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.profile-report-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 16px;
+}
+
+.profile-report-modal {
+  width: min(440px, 100%);
+  background: white;
+  border-radius: 16px;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.profile-report-modal textarea,
+.profile-report-modal select {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.profile-report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.profile-report-actions button {
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-weight: 600;
+  cursor: pointer;
+  background: #e5e7eb;
+  color: #111827;
+}
+
+.profile-report-actions button[type="submit"] {
+  background: #1877f2;
+  color: white;
+}
+
+.facebook-post:has(.edit-post-area) .post-dropdown {
+  display: none;
+}

@@ -23,6 +23,12 @@ import {
   sendFriendRequest,
   cancelFriendRequest,
 } from "../utils/friendUtils";
+import {
+  STORY_REACTIONS,
+  sendStoryReply,
+  storyReactionOf,
+  withStoryReaction,
+} from "../utils/storyActions";
 
 const PROFILE_KEY = "miniSocialProfile";
 const PROFILE_EVENT = "miniSocialProfileUpdated";
@@ -117,6 +123,7 @@ function ProfileAvatar({ profile }) {
 
 const storeKey = "miniSocialMessagesV2";
 const conversationsKey = "miniSocialConversationsV2";
+const groupsKey = "miniSocialGroups";
 function readConversations() {
   try {
     const value = readAccountData(
@@ -303,6 +310,58 @@ const isStorySeen = (story) => {
 
   const [stories, setStories] = useState(readStories);
   const [active, setActive] = useState(null);
+  const [storyReply, setStoryReply] = useState("");
+
+  const closeStory = (event) => {
+    event?.stopPropagation?.();
+    event?.preventDefault?.();
+    document.querySelectorAll(".story-art video, .story-view video").forEach((node) => {
+      if (node instanceof HTMLVideoElement) {
+        node.pause();
+      }
+    });
+    setActive(null);
+    setStoryReply("");
+  };
+
+  const handleStoryReaction = (emoji) => {
+    if (!active || isOwnStory(active)) return;
+
+    const next = withStoryReaction(
+      readStories(),
+      active.id,
+      currentUserId,
+      emoji,
+    );
+
+    localStorage.setItem(STORY_KEY, JSON.stringify(next));
+    setStories(next);
+    window.dispatchEvent(new Event(STORY_EVENT));
+    const updated = next.find((item) => String(item.id) === String(active.id));
+    if (updated) setActive(updated);
+  };
+
+  const handleStoryReply = (event) => {
+    event.preventDefault();
+    const author = getStoryAccount(active);
+
+    if (!author) return;
+
+    const sent = sendStoryReply({
+      senderId: currentUserId,
+      receiverId: author.id,
+      text: storyReply,
+      story: active,
+    });
+
+    if (!sent) {
+      alert("Không thể gửi trả lời tin!");
+      return;
+    }
+
+    setStoryReply("");
+    alert("Đã gửi trả lời vào tin nhắn.");
+  };
 
   // TẠO TIN
   const [isCreating, setIsCreating] = useState(false);
@@ -946,7 +1005,7 @@ const friendStories = stories
 {active && canViewStory(active) && (
         <div
           className="community-modal"
-          onClick={() => setActive(null)}
+          onClick={closeStory}
         >
           <div
             className="story-view"
@@ -957,7 +1016,7 @@ const friendStories = stories
             <button
               type="button"
               className="modal-close"
-              onClick={() => setActive(null)}
+              onClick={closeStory}
             >
               ×
             </button>
@@ -1024,9 +1083,40 @@ const friendStories = stories
               </button>
             )}
 
+            {!isOwnStory(active) && (
+              <form className="story-reply-form" onSubmit={handleStoryReply}>
+                <div className="feed-story-reactions">
+                  {STORY_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className={
+                        storyReactionOf(active, currentUserId) === emoji
+                          ? "selected"
+                          : ""
+                      }
+                      onClick={() => handleStoryReaction(emoji)}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  maxLength={500}
+                  placeholder="Trả lời vào tin nhắn..."
+                  value={storyReply}
+                  onChange={(event) => setStoryReply(event.target.value)}
+                />
+                <button type="submit" disabled={!storyReply.trim()}>
+                  Gửi
+                </button>
+              </form>
+            )}
+
             <button
               type="button"
-              onClick={() => setActive(null)}
+              onClick={closeStory}
             >
               Đóng tin
             </button>
@@ -1877,6 +1967,15 @@ export function Messages() {
   const [selected, setSelected] = useState("");
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState([]);
+  const [groups, setGroups] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(groupsKey) || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [mediaViewer, setMediaViewer] = useState(null);
 
   const [newContact, setNewContact] = useState("");
   const [showNewChat, setShowNewChat] = useState(false);
@@ -1933,10 +2032,18 @@ const isMyMessage = (message) => {
 };
 
 // KIỂM TRA TIN NHẮN THUỘC CUỘC TRÒ CHUYỆN
+const isGroupConversation = (userId) =>
+  String(userId).startsWith("group:");
+
 const belongsToConversation = (message, userId) => {
+  const targetId = String(userId);
+
+  if (isGroupConversation(targetId)) {
+    return String(message.groupId || "") === targetId;
+  }
+
   const senderId = String(message.senderId);
   const receiverId = String(message.receiverId);
-  const targetId = String(userId);
 
   return (
     (
@@ -1964,6 +2071,12 @@ useEffect(() => {
   const refreshData = () => {
     setMessages(readData(storeKey));
     setSavedConversations(readConversations());
+    try {
+      const savedGroups = JSON.parse(localStorage.getItem(groupsKey) || "[]");
+      setGroups(Array.isArray(savedGroups) ? savedGroups : []);
+    } catch {
+      setGroups([]);
+    }
     setRefreshVersion((previous) => previous + 1);
   };
 
@@ -2054,7 +2167,22 @@ const contacts = getMockUsers()
   });
 
 // TÌM KIẾM CUỘC TRÒ CHUYỆN
-const filteredContacts = contacts.filter(
+const groupChats = groups
+  .filter((group) =>
+    group.memberIds?.map(String).includes(currentUserId),
+  )
+  .map((group) => ({
+    id: group.id,
+    name: group.name,
+    fullName: group.name,
+    username: "nhóm",
+    avatar: "",
+    color: "purple",
+    isGroup: true,
+    memberIds: group.memberIds,
+  }));
+
+const filteredContacts = [...groupChats, ...contacts].filter(
   (person) =>
     normalizeText(
       `${person.name} ${person.username}`
@@ -2062,16 +2190,22 @@ const filteredContacts = contacts.filter(
 );
 
 // DANH SÁCH TIN NHẮN ĐANG XEM
+const selectedGroup = groups.find((group) => group.id === selected);
+
 const conversation = messages.filter(
   (message) =>
     selected &&
-    canChatWith(selected) &&
+    (isGroupConversation(selected)
+      ? selectedGroup?.memberIds?.map(String).includes(currentUserId)
+      : canChatWith(selected)) &&
     belongsToConversation(message, selected) &&
     !isDeletedForMe(message)
 );
 
 // NGƯỜI ĐANG TRÒ CHUYỆN
-const selectedPerson = contacts.find(
+const selectedPerson = isGroupConversation(selected)
+  ? groupChats.find((group) => group.id === selected) || null
+  : contacts.find(
   (person) => person.id === selected
 );
 
@@ -2146,7 +2280,14 @@ const persistConversations = (next) => {
 const selectConversation = (userId) => {
   const targetId = String(userId);
 
-  if (!canChatWith(targetId)) {
+  if (isGroupConversation(targetId)) {
+    const group = groups.find((item) => item.id === targetId);
+
+    if (!group?.memberIds?.map(String).includes(currentUserId)) {
+      alert("Bạn không còn trong nhóm này!");
+      return;
+    }
+  } else if (!canChatWith(targetId)) {
     alert("Không thể trò chuyện với người dùng này!");
     return;
   }
@@ -2273,10 +2414,27 @@ if (groupMembers.length < 2) {
     return;
   }
 
-  alert(
-    "Thông tin nhóm hợp lệ. Chức năng chat nhóm sẽ được phát triển sau."
-  );
+  const group = {
+    id: `group:${crypto.randomUUID()}`,
+    name,
+    memberIds: [currentUserId, ...groupMembers.map(String)],
+    createdBy: currentUserId,
+    createdAt: new Date().toISOString(),
+  };
 
+  const nextGroups = [group, ...groups];
+
+  try {
+    localStorage.setItem(groupsKey, JSON.stringify(nextGroups));
+  } catch {
+    alert("Không thể lưu nhóm!");
+    return;
+  }
+
+  setGroups(nextGroups);
+  setSelected(group.id);
+  setDraft("");
+  setImages([]);
   closeGroupModal();
 };
 
@@ -2290,14 +2448,20 @@ if (groupMembers.length < 2) {
 
     if (!files.length || isLoadingImages) return;
 
-    const valid = files.filter(
-      (file) =>
-        file.type.startsWith("image/") &&
-        file.size <= 5 * 1024 * 1024
-    );
+    const valid = files.filter((file) => {
+      if (file.type.startsWith("image/")) {
+        return file.size <= 5 * 1024 * 1024;
+      }
+
+      if (file.type.startsWith("video/")) {
+        return file.size <= 30 * 1024 * 1024;
+      }
+
+      return false;
+    });
 
     if (valid.length !== files.length) {
-      alert("Chỉ chọn ảnh hợp lệ, mỗi ảnh tối đa 5MB!");
+      alert("Chỉ chọn ảnh tối đa 5MB hoặc video tối đa 30MB!");
     }
 
     const remaining = 10 - images.length;
@@ -2329,6 +2493,7 @@ if (groupMembers.length < 2) {
               reader.onload = () =>
                 resolve({
                   name: file.name,
+                  type: file.type.startsWith("video/") ? "video" : "image",
                   data: String(reader.result),
                 });
 
@@ -2359,7 +2524,15 @@ const send = (event) => {
 
   if (!selected || isLoadingImages) return;
 
-  if (!canChatWith(selected)) {
+  const selectedGroup = groups.find((item) => item.id === selected);
+  const sendingToGroup = isGroupConversation(selected);
+
+  if (sendingToGroup) {
+    if (!selectedGroup?.memberIds?.map(String).includes(currentUserId)) {
+      alert("Không thể gửi tin nhắn trong nhóm này!");
+      return;
+    }
+  } else if (!canChatWith(selected)) {
   alert("Không thể gửi tin nhắn!");
   return;
 }
@@ -2379,7 +2552,8 @@ const send = (event) => {
     id: crypto.randomUUID(),
 
     senderId: currentUserId,
-    receiverId: String(selected),
+    receiverId: sendingToGroup ? "" : String(selected),
+    groupId: sendingToGroup ? selected : "",
 
     text: content,
     images,
@@ -2404,17 +2578,25 @@ const send = (event) => {
 if (persistMessages([...current, nextMessage])) {
 
   // GỬI THÔNG BÁO CHO NGƯỜI NHẬN
-  addNotification({
-    type: "message",
+  const recipients = sendingToGroup
+    ? selectedGroup.memberIds.filter(
+        (id) => String(id) !== currentUserId,
+      )
+    : [nextMessage.receiverId];
 
-    senderId: nextMessage.senderId,
-    receiverId: nextMessage.receiverId,
+  recipients.forEach((receiverId) => {
+    addNotification({
+      type: "message",
 
-    messageId: nextMessage.id,
+      senderId: nextMessage.senderId,
+      receiverId,
 
-    message: content
-      ? "đã gửi cho bạn một tin nhắn."
-      : "đã gửi cho bạn hình ảnh.",
+      messageId: nextMessage.id,
+
+      message: content
+        ? "đã gửi cho bạn một tin nhắn."
+        : "đã gửi cho bạn ảnh hoặc video.",
+    });
   });
 
   // XÓA NỘI DUNG SAU KHI GỬI
@@ -2425,7 +2607,14 @@ if (persistMessages([...current, nextMessage])) {
 
 // THU HỒI TIN NHẮN
 const recall = (id) => {
-  if (!canChatWith(selected)) {
+  if (
+    isGroupConversation(selected)
+      ? !groups
+          .find((group) => group.id === selected)
+          ?.memberIds?.map(String)
+          .includes(currentUserId)
+      : !canChatWith(selected)
+  ) {
     return;
   }
   const current = readData(storeKey);
@@ -2468,7 +2657,14 @@ const recall = (id) => {
 
 // XÓA TIN NHẮN
 const remove = (id) => {
-  if (!canChatWith(selected)) {
+  if (
+    isGroupConversation(selected)
+      ? !groups
+          .find((group) => group.id === selected)
+          ?.memberIds?.map(String)
+          .includes(currentUserId)
+      : !canChatWith(selected)
+  ) {
     return;
   }
   const current = readData(storeKey);
@@ -2602,7 +2798,7 @@ const remove = (id) => {
       key={person.id}
       value={person.id}
     >
-      {person.name} (@{person.username})
+      {person.name} ({person.username && person.username.toLowerCase() !== "unknown" ? `@${person.username}` : person.email || "email"})
     </option>
   ))}
 </select>
@@ -2686,6 +2882,13 @@ const remove = (id) => {
             <>
               {/* HEADER CUỘC TRÒ CHUYỆN */}
               <header className="message-conversation-heading">
+  {selectedPerson?.isGroup ? (
+    <span className="person-avatar small purple">
+      <ProfileAvatar
+        profile={selectedPerson}
+      />
+    </span>
+  ) : (
   <Link
     to={`/profile?userId=${selected}`}
     className="person-avatar small"
@@ -2699,14 +2902,21 @@ const remove = (id) => {
       }
     />
   </Link>
+  )}
 
   <div className="message-heading-info">
+    {selectedPerson?.isGroup ? (
+      <b>{selectedPerson.name}</b>
+    ) : (
     <Link to={`/profile?userId=${selected}`}>
       <b>{selectedPerson?.name}</b>
     </Link>
+    )}
 
     <small>
-      Cuộc trò chuyện cá nhân
+      {selectedPerson?.isGroup
+        ? `${selectedPerson.memberIds?.length || 0} thành viên`
+        : "Cuộc trò chuyện cá nhân"}
     </small>
   </div>
 </header>
@@ -2738,7 +2948,13 @@ const remove = (id) => {
                       {/* AVATAR */}
                      <div className="message-sender-avatar">
   <ProfileAvatar
-    profile={mine ? profile : selectedPerson}
+    profile={
+      mine
+        ? profile
+        : selectedPerson?.isGroup
+          ? getFriendProfile(message.senderId) || selectedPerson
+          : selectedPerson
+    }
   />
 </div>
 
@@ -2764,13 +2980,28 @@ const remove = (id) => {
 
                             {attachedImages.length > 0 && (
                               <div className="message-image-grid">
-                                {attachedImages.map(
-                                  (src, index) => (
+                                {(message.images?.length
+                                  ? message.images
+                                  : attachedImages.map((src) => ({ data: src, type: String(src).startsWith("data:video") ? "video" : "image" }))
+                                ).map(
+                                  (item, index) => {
+                                    const src = item.data || item;
+                                    const isVideo = item.type === "video" || String(src).startsWith("data:video");
+
+                                    return isVideo ? (
+                                      <video
+                                        key={`${message.id}-${index}`}
+                                        className="message-image"
+                                        src={src}
+                                        onClick={() => setMediaViewer({ src, type: "video" })}
+                                      />
+                                    ) : (
                                     <img
                                       key={`${message.id}-${index}`}
                                       className="message-image"
                                       src={src}
                                       alt={`Ảnh đính kèm ${index + 1}`}
+                                      onClick={() => setMediaViewer({ src, type: "image" })}
                                       onLoad={() => {
                                         const list =
                                           messageListRef.current;
@@ -2781,7 +3012,8 @@ const remove = (id) => {
                                         }
                                       }}
                                     />
-                                  )
+                                    );
+                                  }
                                 )}
                               </div>
                             )}
@@ -2839,10 +3071,11 @@ const remove = (id) => {
                       className="message-preview-item"
                       key={`${item.name}-${index}`}
                     >
-                      <img
-                        src={item.data}
-                        alt={item.name}
-                      />
+                      {item.type === "video" ? (
+                        <video src={item.data} />
+                      ) : (
+                        <img src={item.data} alt={item.name} />
+                      )}
 
                       <button
                         type="button"
@@ -2869,14 +3102,14 @@ const remove = (id) => {
               >
                 <label
                   className="message-attach"
-                  title="Chọn ảnh"
+                  title="Chọn ảnh hoặc video"
                 >
                   📷
-                  <span>Ảnh</span>
+                  <span>Ảnh/video</span>
 
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/*,video/*"
                     multiple
                     hidden
                     disabled={isLoadingImages}
@@ -2906,7 +3139,7 @@ const remove = (id) => {
               </form>
 
               <p className="message-help-text">
-                Tối đa 10 ảnh, mỗi ảnh không quá 5MB.
+                Tối đa 10 ảnh hoặc video. Ảnh 5MB, video 30MB. Nhấn vào tệp để xem lớn.
               </p>
             </>
           ) : (
@@ -3005,7 +3238,7 @@ const remove = (id) => {
       </div>
 
       <div className="message-group-note">
-        Chức năng nhắn tin nhóm sẽ được cập nhật sau.
+        Chọn ít nhất 2 người để tạo nhóm chat.
       </div>
 
       <div className="message-group-actions">
@@ -3031,6 +3264,26 @@ const remove = (id) => {
     </form>
   </div>
 )}
+      {mediaViewer && (
+        <div
+          className="media-lightbox"
+          onClick={() => setMediaViewer(null)}
+        >
+          <button
+            type="button"
+            className="feed-story-close"
+            aria-label="Đóng ảnh"
+            onClick={() => setMediaViewer(null)}
+          >
+            ✕
+          </button>
+          {mediaViewer.type === "video" ? (
+            <video src={mediaViewer.src} controls autoPlay />
+          ) : (
+            <img src={mediaViewer.src} alt="Tệp đính kèm" />
+          )}
+        </div>
+      )}
     </Shell>
   );
 }

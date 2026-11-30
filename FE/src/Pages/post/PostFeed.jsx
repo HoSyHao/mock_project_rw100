@@ -26,6 +26,12 @@ import {
   cancelFriendRequest,
   isBlockedBetween,
 } from "../../utils/friendUtils";
+import {
+  STORY_REACTIONS,
+  sendStoryReply,
+  storyReactionOf,
+  withStoryReaction,
+} from "../../utils/storyActions";
 
 const POSTS_KEY = "miniSocialPosts";
 const REPORTS_KEY = "miniSocialReports";
@@ -157,6 +163,33 @@ function getReports() {
     console.error("Không thể đọc báo cáo:", error);
     return [];
   }
+}
+
+function normalizePostMedia(post) {
+  if (Array.isArray(post?.media)) {
+    return post.media
+      .map((item) => {
+        if (typeof item === "string") {
+          return { type: "image", src: item };
+        }
+
+        if (!item?.src) return null;
+
+        return {
+          type: item.type === "video" ? "video" : "image",
+          src: item.src,
+        };
+      })
+      .filter(Boolean);
+  }
+
+  if (Array.isArray(post?.images)) {
+    return post.images
+      .filter(Boolean)
+      .map((src) => ({ type: "image", src }));
+  }
+
+  return post?.image ? [{ type: "image", src: post.image }] : [];
 }
 
 // ĐỌC DANH SÁCH STORY
@@ -642,9 +675,59 @@ const handleViewStory = (story) => {
   }
 };
 
+const saveStories = (next) => {
+  localStorage.setItem("miniSocialStories", JSON.stringify(next));
+  setStories(next);
+  window.dispatchEvent(new Event("miniSocialStoriesUpdated"));
+};
+
+const handleReactStory = (emoji) => {
+  if (!activeStory || isOwnStory(activeStory)) return;
+
+  saveStories(
+    withStoryReaction(
+      getStories(),
+      activeStory.id,
+      CURRENT_USER_ID,
+      emoji,
+    ),
+  );
+};
+
+const handleReplyStory = (event) => {
+  event.preventDefault();
+
+  const author = getStoryAccount(activeStory);
+
+  if (!author || isOwnStory(activeStory)) return;
+
+  const sent = sendStoryReply({
+    senderId: CURRENT_USER_ID,
+    receiverId: author.id,
+    text: storyReply,
+    story: activeStory,
+  });
+
+  if (!sent) {
+    alert("Không thể gửi trả lời tin!");
+    return;
+  }
+
+  setStoryReply("");
+  alert("Đã gửi trả lời vào tin nhắn.");
+};
+
 // ĐÓNG STORY
-const handleCloseStory = () => {
+const handleCloseStory = (event) => {
+  event?.stopPropagation?.();
+  event?.preventDefault?.();
+  document.querySelectorAll(".feed-story-full-media").forEach((node) => {
+    if (node instanceof HTMLVideoElement) {
+      node.pause();
+    }
+  });
   setActiveStoryId(null);
+  setStoryReply("");
 };
 
 // XEM STORY TRƯỚC
@@ -727,6 +810,11 @@ const feelings = [
 ];
   const [imagePreviews, setImagePreviews] = useState([]);
   const [editingImages, setEditingImages] = useState([]);
+  const [storyReply, setStoryReply] = useState("");
+  const [replyTarget, setReplyTarget] = useState(null);
+  const [pageVisible, setPageVisible] = useState(
+    () => document.visibilityState !== "hidden",
+  );
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [selectedPost, setSelectedPost] = useState(null);
   // CHIA SẺ BÀI VIẾT
@@ -939,25 +1027,38 @@ useEffect(() => {
   }
 });
 
-// MỞ BÀI VIẾT TỪ ĐƯỜNG DẪN
+useEffect(() => {
+  const onVisibility = () => {
+    const visible = document.visibilityState !== "hidden";
+    setPageVisible(visible);
+
+    if (!visible) {
+      setOpenComments({});
+      setSelectedPost(null);
+      setActiveStoryId(null);
+      setReplyTarget(null);
+    }
+  };
+
+  document.addEventListener("visibilitychange", onVisibility);
+
+  return () => {
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
+}, []);
+
+// MỞ BÀI VIẾT TỪ ĐƯỜNG DẪN KHÁC NHƯNG KHÔNG MỞ KHUNG BÌNH LUẬN
 useEffect(() => {
   const targetId = searchParams.get("postId");
 
   if (!targetId) return;
 
-  const currentPosts = getPosts();
+  const node = document.getElementById(`post-${targetId}`);
 
-  const target = currentPosts.find(
-    (post) => String(post.id) === targetId
-  );
-
- const resolved = resolveFeedPost(
-  target,
-  currentPosts
-);
-
-setSelectedPost(resolved);
-}, [searchParams, CURRENT_USER_ID]);
+  if (node) {
+    node.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}, [searchParams, posts]);
 
   // ĐỒNG BỘ BÀI VIẾT GIỮA CÁC TÀI KHOẢN
 useEffect(() => {
@@ -1007,27 +1108,83 @@ useEffect(() => {
   };
 }, []);
 
-  // ĐỌC NHIỀU ẢNH (TỐI ĐA 10 ẢNH/BÀI THEO SRS)
   const readImageFiles = (files, callback, current = []) => {
-    const selected = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
+    const selected = Array.from(files || []).filter(
+      (file) =>
+        file.type.startsWith("image/") || file.type.startsWith("video/"),
+    );
+
     if (selected.length !== Array.from(files || []).length) {
-      alert("Chỉ được chọn file hình ảnh!");
+      alert("Chỉ được chọn ảnh hoặc video!");
     }
-    if (selected.some((file) => file.size > 5 * 1024 * 1024)) {
+
+    if (
+      selected.some(
+        (file) =>
+          file.type.startsWith("image/") && file.size > 5 * 1024 * 1024,
+      )
+    ) {
       alert("Mỗi ảnh không được vượt quá 5MB!");
       return;
     }
-    if (current.length + selected.length > 10) {
-      alert("Mỗi bài viết được đính kèm tối đa 10 ảnh!");
+
+    if (
+      selected.some(
+        (file) =>
+          file.type.startsWith("video/") && file.size > 30 * 1024 * 1024,
+      )
+    ) {
+      alert("Mỗi video không được vượt quá 30MB!");
       return;
     }
-    Promise.all(selected.map((file) => new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    }))).then((images) => callback([...current, ...images.filter(Boolean)]))
-      .catch(() => alert("Không thể đọc ảnh. Vui lòng thử lại!"));
+
+    if (current.length + selected.length > 10) {
+      alert("Mỗi bài viết được đính kèm tối đa 10 ảnh hoặc video!");
+      return;
+    }
+
+    Promise.all(
+      selected.map(
+        (file) =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve(
+                typeof reader.result === "string"
+                  ? {
+                      type: file.type.startsWith("video/") ? "video" : "image",
+                      src: reader.result,
+                    }
+                  : null,
+              );
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          }),
+      ),
+    )
+      .then((items) => callback([...current, ...items.filter(Boolean)]))
+      .catch(() => alert("Không thể đọc tệp. Vui lòng thử lại!"));
+  };
+
+  const mediaImages = (items) =>
+    items.filter((item) => item?.type !== "video").map((item) => item.src);
+
+  const persistPostMedia = (postId, items) => {
+    const images = mediaImages(items);
+
+    updatePosts((prevPosts) =>
+      prevPosts.map((post) =>
+        String(post.id) === String(postId)
+          ? {
+              ...post,
+              media: items,
+              images,
+              image: images[0] || "",
+              updatedAt: new Date().toISOString(),
+            }
+          : post,
+      ),
+    );
   };
 
   const handleImageChange = (e) => {
@@ -1064,8 +1221,11 @@ useEffect(() => {
   feeling: feeling,
   location: location.trim(),
 
-  image: imagePreviews[0] || "",
-  images: imagePreviews,
+  media: imagePreviews,
+  image: imagePreviews.find((item) => item.type !== "video")?.src || "",
+  images: imagePreviews
+    .filter((item) => item.type !== "video")
+    .map((item) => item.src),
 
   createdAt: new Date().toISOString(),
 
@@ -1108,9 +1268,7 @@ const handleEdit = (post) => {
   setEditingContent(post.content || "");
   setEditingPrivacy(post.privacy || "public");
 
-  setEditingImages(
-    post.images || (post.image ? [post.image] : [])
-  );
+  setEditingImages(normalizePostMedia(post));
 };
 
   // LƯU CHỈNH SỬA BÀI VIẾT
@@ -1142,8 +1300,12 @@ const handleUpdatePost = (id) => {
             ...post,
 
             content: editingContent.trim(),
-            images: editingImages,
-            image: editingImages[0] || "",
+            media: editingImages,
+            images: editingImages
+              .filter((item) => item?.type !== "video")
+              .map((item) => item.src),
+            image:
+              editingImages.find((item) => item?.type !== "video")?.src || "",
 
             privacy: editingPrivacy,
             updatedAt: new Date().toISOString(),
@@ -1345,8 +1507,9 @@ const handleLike = (id) => {
   };
 
   // GỬI BÌNH LUẬN
-const handleAddComment = (id) => {
-  const commentText = commentInputs[id]?.trim();
+const handleAddComment = (id, parentComment = null) => {
+  const inputKey = parentComment ? `${id}:reply:${parentComment.id}` : id;
+  const commentText = commentInputs[inputKey]?.trim();
 
   if (!commentText) {
     alert("Vui lòng nhập nội dung bình luận!");
@@ -1370,6 +1533,8 @@ const handleAddComment = (id) => {
     authorId: CURRENT_USER_ID,
     author: CURRENT_USER,
     authorUsername: currentAccount.username,
+    authorEmail: currentAccount.email,
+    parentId: parentComment?.id || null,
 
     content: commentText,
     createdAt: new Date().toISOString(),
@@ -1396,19 +1561,32 @@ const handleAddComment = (id) => {
   if (!success) return;
 
   // GỬI THÔNG BÁO CHO CHỦ BÀI VIẾT
-  notifyPostOwner(
-    post,
-    "comment",
-    "đã bình luận về bài viết của bạn.",
-    {
+  if (parentComment?.authorId) {
+    addNotification({
+      type: "comment",
+      senderId: CURRENT_USER_ID,
+      receiverId: parentComment.authorId,
+      postId: post.id,
       commentId: newComment.id,
-    }
-  );
+      message: "đã trả lời bình luận của bạn.",
+    });
+  } else {
+    notifyPostOwner(
+      post,
+      "comment",
+      "đã bình luận về bài viết của bạn.",
+      {
+        commentId: newComment.id,
+      }
+    );
+  }
+
+  setReplyTarget(null);
 
   // XÓA NỘI DUNG Ô NHẬP
   setCommentInputs((prev) => ({
     ...prev,
-    [id]: "",
+    [inputKey]: "",
   }));
 };
   // CHỈNH SỬA BÌNH LUẬN
@@ -1502,7 +1680,9 @@ const handleUpdateComment = (postId, commentId) => {
                   ? post.comments
                   : []
               ).filter(
-                (comment) => comment.id !== commentId
+                (comment) =>
+                  comment.id !== commentId &&
+                  String(comment.parentId) !== String(commentId)
               ),
             }
           : post
@@ -1996,7 +2176,29 @@ const handleHideSuggestion = (user) => {
 
   navigate(`/profile?userId=${account.id}`);
 };
-  const getPostImages = (post) => post.images?.length ? post.images : (post.image ? [post.image] : []);
+  const getPostImages = (post) =>
+    normalizePostMedia(post)
+      .filter((item) => item.type !== "video")
+      .map((item) => item.src);
+
+  const renderMediaItem = (item, index, className, onOpen) =>
+    item.type === "video" ? (
+      <video
+        key={`${index}-${item.src.slice(0, 16)}`}
+        src={item.src}
+        className={className}
+        controls
+        playsInline
+      />
+    ) : (
+      <img
+        key={`${index}-${item.src.slice(0, 16)}`}
+        src={item.src}
+        alt={`Tệp ${index + 1}`}
+        className={className}
+        onClick={onOpen}
+      />
+    );
 
   return (
     <div className="feed-content-layout">
@@ -2034,7 +2236,7 @@ const handleHideSuggestion = (user) => {
       <input
         id="post-image-input"
         type="file"
-        accept="image/*"
+        accept="image/*,video/*"
         multiple
         onChange={(e) => {
           handleImageChange(e);
@@ -2122,10 +2324,10 @@ const handleHideSuggestion = (user) => {
 
         {imagePreviews.length > 0 && (
           <div className="image-preview-grid">
-            {imagePreviews.map((src, index) => (
+            {imagePreviews.map((item, index) => (
               <div
                 className="image-preview-container"
-                key={`${index}-${src.slice(0, 20)}`}
+                key={`${index}-${item.src.slice(0, 20)}`}
               >
                 <button
                   type="button"
@@ -2135,11 +2337,15 @@ const handleHideSuggestion = (user) => {
                   ✕
                 </button>
 
-                <img
-                  src={src}
-                  alt={`Ảnh xem trước ${index + 1}`}
-                  className="image-preview"
-                />
+                {item.type === "video" ? (
+                  <video src={item.src} className="image-preview" controls />
+                ) : (
+                  <img
+                    src={item.src}
+                    alt={`Ảnh xem trước ${index + 1}`}
+                    className="image-preview"
+                  />
+                )}
               </div>
             ))}
           </div>
@@ -2283,7 +2489,7 @@ const handleHideSuggestion = (user) => {
             📷 Thêm ảnh/video
             <input
               type="file"
-              accept="image/*"
+              accept="image/*,video/*"
               multiple
               onChange={handleImageChange}
               hidden
@@ -2499,6 +2705,15 @@ const handleHideSuggestion = (user) => {
             {activeStory.text}
           </div>
         )}
+
+        <button
+          type="button"
+          className="feed-story-close feed-story-close-on-screen"
+          aria-label="Đóng tin"
+          onClick={handleCloseStory}
+        >
+          ✕
+        </button>
       </div>
 
       {/* NÚT XEM TIN TIẾP THEO */}
@@ -2511,6 +2726,37 @@ const handleHideSuggestion = (user) => {
         ❯
       </button>
     </div>
+
+      {!isOwnStory(activeStory) && (
+        <form className="feed-story-dock" onSubmit={handleReplyStory} onClick={(event) => event.stopPropagation()}>
+          <div className="feed-story-reactions">
+            {STORY_REACTIONS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className={
+                  storyReactionOf(activeStory, CURRENT_USER_ID) === emoji
+                    ? "selected"
+                    : ""
+                }
+                onClick={() => handleReactStory(emoji)}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            maxLength={500}
+            placeholder="Trả lời tin nhắn..."
+            value={storyReply}
+            onChange={(event) => setStoryReply(event.target.value)}
+          />
+          <button type="submit" disabled={!storyReply.trim()}>
+            Gửi
+          </button>
+        </form>
+      )}
   </div>
 )}
 
@@ -2533,6 +2779,7 @@ const handleHideSuggestion = (user) => {
               return (
                 <article
                   className="facebook-post"
+                  id={`post-${post.id}`}
                   key={post.id}
                 >
                   {/* HEADER BÀI VIẾT */}
@@ -2652,9 +2899,9 @@ const handleHideSuggestion = (user) => {
   {editingContent.length}/3000
 </div>
                         <label className="edit-media-picker">＋ Thêm ảnh/video
-                          <input type="file" accept="image/*" multiple hidden onChange={(e) => { readImageFiles(e.target.files, setEditingImages, editingImages); e.target.value = ""; }} />
+                          <input type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { readImageFiles(e.target.files, setEditingImages, editingImages); e.target.value = ""; }} />
                         </label>
-                        <div className="image-preview-grid">{editingImages.map((src, index) => <div className="image-preview-container" key={index}><button type="button" className="remove-image-button" onClick={() => setEditingImages((prev) => prev.filter((_, i) => i !== index))}>✕</button><img src={src} alt={`Ảnh ${index + 1}`} className="image-preview" /></div>)}</div>
+                        <div className="image-preview-grid">{editingImages.map((item, index) => <div className="image-preview-container" key={`${index}-${item.src.slice(0, 12)}`}><button type="button" className="remove-image-button" onClick={() => { const next = editingImages.filter((_, i) => i !== index); setEditingImages(next); persistPostMedia(post.id, next); }}>✕</button>{item.type === "video" ? <video src={item.src} className="image-preview" controls /> : <img src={item.src} alt={`Ảnh ${index + 1}`} className="image-preview" />}</div>)}</div>
                         <div className="edit-post-actions">
                           <button
                             type="button"
@@ -2717,7 +2964,18 @@ const handleHideSuggestion = (user) => {
                           </div>
                         )}
 
-                        {!post.isShared && getPostImages(post).map((src, index) => <img key={index} src={src} alt={`Ảnh bài viết ${index + 1}`} className="facebook-post-image post-image-clickable" onClick={() => openPostDetail(post)} />)}
+                        {!post.isShared && (
+                          <div className="post-media-grid">
+                            {normalizePostMedia(post).map((item, index) =>
+                              renderMediaItem(
+                                item,
+                                index,
+                                "facebook-post-image post-image-clickable",
+                                () => openPostDetail(post),
+                              ),
+                            )}
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -2728,7 +2986,7 @@ const handleHideSuggestion = (user) => {
                       👍 {Number(post.likeCount) || 0} lượt thích
                     </span>
 
-                    <span onClick={() => openPostDetail(post)} className="post-stat-clickable">{comments.length} bình luận</span>
+                    <span onClick={() => handleToggleComments(post.id)} className="post-stat-clickable">{comments.length} bình luận</span>
                   </div>
 
                   {/* TƯƠNG TÁC */}
@@ -2743,7 +3001,7 @@ const handleHideSuggestion = (user) => {
 
                     <button
                       type="button"
-                      onClick={() => openPostDetail(post)}
+                      onClick={() => handleToggleComments(post.id)}
                     >
                       💬 Bình luận
                     </button>
@@ -2757,20 +3015,20 @@ const handleHideSuggestion = (user) => {
                   </div>
 
                   {/* BÌNH LUẬN */}
-                  {openComments[post.id] && (
+                  {pageVisible && openComments[post.id] && (
                     <div className="facebook-comments">
-                      {comments.map((comment) => (
+                      {comments.filter((comment) => !comment.parentId).map((comment) => (
                         <div
                           className="comment-item"
                           key={comment.id}
                         >
-                          <button type="button" className="comment-avatar profile-link-button" onClick={() => goToProfile(comment.author, comment.authorId)}>
-                           {renderAvatar(comment.author)}
+                          <button type="button" className="comment-avatar profile-link-button" style={getAvatarStyle(comment.author, comment.authorId)} onClick={() => goToProfile(comment.author, comment.authorId)}>
+                           {renderAvatar(comment.author, comment.authorId)}
                           </button>
 
                           <div className="comment-content">
                             <strong className="clickable-author" onClick={() => goToProfile(comment.author, comment.authorId)}>
-                              {displayName(comment.author)}
+                              {displayName(comment.author, comment.authorId)}
                             </strong>
 
                             {editingCommentId === comment.id ? (
@@ -2809,28 +3067,79 @@ const handleHideSuggestion = (user) => {
                               <p className="post-text-clickable" onClick={() => openPostDetail(post)}>{comment.content}</p>
                             )}
 
-                            {isOwnComment(comment) &&
-                              editingCommentId !== comment.id && (
-                                <div className="comment-actions">
+                            <div className="comment-actions">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setReplyTarget({
+                                    postId: post.id,
+                                    commentId: comment.id,
+                                    author: displayName(comment.author, comment.authorId),
+                                  })
+                                }
+                              >
+                                Trả lời
+                              </button>
+                              {isOwnComment(comment) && editingCommentId !== comment.id && (
+                                <>
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      handleEditComment(comment)
-                                    }
+                                    onClick={() => handleEditComment(comment)}
                                   >
                                     Chỉnh sửa
                                   </button>
-
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      handleDeleteComment(
-                                        post.id,
-                                        comment.id
-                                      )
-                                    }
+                                    onClick={() => handleDeleteComment(post.id, comment.id)}
                                   >
                                     Xóa
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                            {comments
+                              .filter((reply) => String(reply.parentId) === String(comment.id))
+                              .map((reply) => (
+                                <div className="comment-reply" key={reply.id}>
+                                  <button
+                                    type="button"
+                                    className="comment-avatar profile-link-button"
+                                    style={getAvatarStyle(reply.author, reply.authorId)}
+                                    onClick={() => goToProfile(reply.author, reply.authorId)}
+                                  >
+                                    {renderAvatar(reply.author, reply.authorId)}
+                                  </button>
+                                  <div>
+                                    <strong>{displayName(reply.author, reply.authorId)}</strong>
+                                    <p>{reply.content}</p>
+                                  </div>
+                                </div>
+                              ))}
+                            {replyTarget?.postId === post.id &&
+                              replyTarget.commentId === comment.id && (
+                                <div className="comment-input-area comment-reply-input">
+                                  <input
+                                    type="text"
+                                    placeholder={`Trả lời ${replyTarget.author}...`}
+                                    value={commentInputs[`${post.id}:reply:${comment.id}`] || ""}
+                                    onChange={(event) =>
+                                      handleCommentChange(
+                                        `${post.id}:reply:${comment.id}`,
+                                        event.target.value,
+                                      )
+                                    }
+                                    onKeyDown={(event) => {
+                                      if (event.key === "Enter") {
+                                        event.preventDefault();
+                                        handleAddComment(post.id, comment);
+                                      }
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddComment(post.id, comment)}
+                                  >
+                                    Gửi
                                   </button>
                                 </div>
                               )}
@@ -2997,16 +3306,13 @@ const handleHideSuggestion = (user) => {
 
 
       {/* HÌNH ẢNH BÀI VIẾT */}
-      {getPostImages(selectedPost).map((src, index) => (
-        <img
-          key={index}
-          src={src}
-          alt={`Ảnh bài viết ${index + 1}`}
-          className="post-detail-image"
-        />
-      ))}
+      <div className="post-media-grid">
+        {normalizePostMedia(selectedPost).map((item, index) =>
+          renderMediaItem(item, index, "post-detail-image"),
+        )}
+      </div>
 
-      {/* DANH SÁCH BÌNH LUẬN */}
+      {searchParams.get("showComments") === "1" && (
       <div className="post-detail-comments">
         <h3>
           Bình luận ({(selectedPost.comments || []).length})
@@ -3029,7 +3335,7 @@ const handleHideSuggestion = (user) => {
               className="comment-avatar profile-link-button"
               onClick={() => goToProfile(comment.author, comment.authorId)}
             >
-             {renderAvatar(comment.author)}
+             {renderAvatar(comment.author, comment.authorId)}
             </button>
 
             <div className="detail-comment-body">
@@ -3040,7 +3346,7 @@ const handleHideSuggestion = (user) => {
                   className="clickable-author"
                   onClick={() => goToProfile(comment.author, comment.authorId)}
                 >
-                  {displayName(comment.author)}
+                  {displayName(comment.author, comment.authorId)}
                 </strong>
 
                 {/* CHỈNH SỬA BÌNH LUẬN */}
@@ -3163,6 +3469,7 @@ const handleHideSuggestion = (user) => {
           </button>
         </div>
       </div>
+      )}
     </section>
   </div>
 )}

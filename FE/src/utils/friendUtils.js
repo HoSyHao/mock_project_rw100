@@ -14,6 +14,18 @@ export const BLOCKED_KEY = "miniSocialBlockedUsers";
 
 export const BLOCKED_EVENT = "miniSocialBlockedUsersUpdated";
 
+export function publicHandle(person) {
+    const username = String(person?.username || "").trim();
+
+    if (username && username.toLowerCase() !== "unknown") {
+        return `@${username}`;
+    }
+
+    const email = String(person?.email || "").trim();
+
+    return email;
+}
+
 // SO SÁNH ID
 function sameId(first, second) {
     return String(first) === String(second);
@@ -244,6 +256,7 @@ export function getMyFriendRequests() {
                 userId: otherId,
                 name: profile.fullName,
                 username: profile.username,
+                email: profile.email || "",
                 avatar: profile.avatar || "",
                 color: profile.color || "blue",
 

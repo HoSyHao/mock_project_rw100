@@ -55,6 +55,7 @@ function readSuggestions() {
         id: user.id,
         name: profile.fullName,
         username: profile.username,
+        email: profile.email || "",
         avatar: profile.avatar || "",
         bio: profile.bio || "",
         color: profile.color || "blue",
@@ -372,7 +373,11 @@ if (!isUser(getAccountById(user.id))) {
                         </Link>
                       </strong>
 
-                      <span>@{user.username}</span>
+                      <span>
+                        {user.username && user.username.toLowerCase() !== "unknown"
+                          ? `@${user.username}`
+                          : user.email || "Chưa có email"}
+                      </span>
 
                       <p>{user.bio}</p>
 

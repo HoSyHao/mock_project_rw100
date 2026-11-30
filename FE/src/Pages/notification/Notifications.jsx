@@ -5,7 +5,11 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   STORAGE_KEY,
   UPDATE_EVENT,
+  PREFS_EVENT,
+  NOTIFICATION_PREF_OPTIONS,
   getSavedNotifications,
+  getNotificationPreferences,
+  saveNotificationPreferences,
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification,
@@ -118,6 +122,8 @@ function Notifications() {
   const [activeTab, setActiveTab] = useState("all");
   const [searchText, setSearchText] = useState("");
   const [activeType, setActiveType] = useState("all");
+  const [showSettings, setShowSettings] = useState(false);
+  const [preferences, setPreferences] = useState(getNotificationPreferences);
 
   const [, setClock] = useState(0);
 
@@ -127,6 +133,7 @@ function Notifications() {
 useEffect(() => {
   const refreshData = () => {
     setNotifications(getSavedNotifications());
+    setPreferences(getNotificationPreferences());
   };
 
   const handleStorage = (event) => {
@@ -147,6 +154,11 @@ useEffect(() => {
 
   window.addEventListener(
     UPDATE_EVENT,
+    refreshData
+  );
+
+  window.addEventListener(
+    PREFS_EVENT,
     refreshData
   );
 
@@ -180,6 +192,11 @@ useEffect(() => {
 
     window.removeEventListener(
       UPDATE_EVENT,
+      refreshData
+    );
+
+    window.removeEventListener(
+      PREFS_EVENT,
       refreshData
     );
 
@@ -480,6 +497,14 @@ const handleOpenNotification = (item) => {
         <div className="notifications-header-actions">
           <button
             type="button"
+            className="notifications-settings-button"
+            onClick={() => setShowSettings((open) => !open)}
+          >
+            Cài đặt thông báo
+          </button>
+
+          <button
+            type="button"
             className="notifications-mark-all"
             onClick={handleMarkAllRead}
             disabled={unreadCount === 0}
@@ -497,6 +522,32 @@ const handleOpenNotification = (item) => {
           </button>
         </div>
       </header>
+
+      {showSettings && (
+        <section className="notification-settings">
+          <h2>Tùy chọn thông báo</h2>
+          <p>Chọn những hoạt động bạn muốn nhận thông báo.</p>
+          <div className="notification-settings-list">
+            {NOTIFICATION_PREF_OPTIONS.map((option) => (
+              <label key={option.key}>
+                <input
+                  type="checkbox"
+                  checked={preferences[option.key] !== false}
+                  onChange={(event) => {
+                    const next = {
+                      ...preferences,
+                      [option.key]: event.target.checked,
+                    };
+                    setPreferences(next);
+                    saveNotificationPreferences(next);
+                  }}
+                />
+                <span>{option.label}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* DANH SÁCH THÔNG BÁO */}
       <div className="notifications-card">
