@@ -11664,6 +11664,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   font-size: 18px;
 }
 
+.admin-audit select {
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: white;
+  outline: none;
+}
+
 .admin-audit ul {
   list-style: none;
   margin: 12px 0 0;
@@ -11811,11 +11819,69 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   background: rgba(255, 255, 255, 0.28);
 }
 
+.post-statistics .post-stat-clickable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.post-statistics .post-stat-clickable button.post-stat-clickable {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+
 .reaction-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 6px;
+}
+
+.admin-reason-dialog {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  width: min(420px, calc(100vw - 32px));
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+}
+
+.admin-reason-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.admin-reason-dialog textarea {
+  min-height: 96px;
+  resize: vertical;
+  border: 1px solid #d0d7de;
+  border-radius: 10px;
+  padding: 10px;
+  font: inherit;
+}
+
+.admin-reason-dialog button {
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-weight: 700;
+  cursor: pointer;
+  background: #e5e7eb;
+}
+
+.admin-reason-dialog button[type="submit"] {
+  background: #1877f2;
+  color: #fff;
 }
 
 .reaction-chips button {

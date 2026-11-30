@@ -1,345 +1,253 @@
-import { useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { NavLink } from "react-router-dom";
+import { useAuth } from "../../context/auth";
+import { toUserView } from "../../api/adapters";
+import { getApiErrorMessage } from "../../api/http";
+import { pageContent } from "../../api/apiResponse";
 import {
-    ACCOUNT_EVENT,
-    getAccountById,
-    getCurrentAccount,
-    isAdmin,
-    logoutMockAccount,
-} from "../../utils/mockAccounts";
-import {
-    ADMIN_USER_EVENT,
-    activateUser,
-    listAdminUsers,
-    readAuditLogs,
-    suspendUser,
-    warnUser,
-} from "../../utils/adminUsers";
+  activateUser,
+  getAdminAuditLogs,
+  getAdminUsers,
+  suspendUser,
+  warnUser,
+} from "../../api/admin";
 
-const ACTION_LABELS = {
-    SUSPENDED: "Khóa tài khoản",
-    ACTIVATED: "Mở khóa",
-    WARNED: "Cảnh báo",
+const ACTIONS = {
+  SUSPENDED: "Khóa tài khoản",
+  ACTIVATED: "Mở khóa",
+  WARNED: "Cảnh báo",
 };
 
-function formatDate(value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-
-    return date.toLocaleString("vi-VN", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-    });
-}
-
 function Users() {
-    const [currentAdmin, setCurrentAdmin] = useState(getCurrentAccount);
-    const [query, setQuery] = useState("");
-    const [role, setRole] = useState("");
-    const [active, setActive] = useState("");
-    const [actionFilter, setActionFilter] = useState("");
-    const [version, setVersion] = useState(0);
-    const [pending, setPending] = useState(null);
-    const [reason, setReason] = useState("");
+  const { logout, user } = useAuth();
+  const currentAdmin = toUserView(user);
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState("");
+  const [active, setActive] = useState("");
+  const [users, setUsers] = useState([]);
+  const [logs, setLogs] = useState([]);
+  const [actionFilter, setActionFilter] = useState("");
+  const [pending, setPending] = useState(null);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
 
-    useEffect(() => {
-        const refresh = () => {
-            setCurrentAdmin(getCurrentAccount());
-            setVersion((current) => current + 1);
-        };
-
-        const events = [ADMIN_USER_EVENT, ACCOUNT_EVENT, "storage", "focus"];
-        events.forEach((event) => window.addEventListener(event, refresh));
-
-        return () => {
-            events.forEach((event) => window.removeEventListener(event, refresh));
-        };
-    }, []);
-
-    const users = useMemo(
-        () => listAdminUsers({ query, role, active }),
-        [query, role, active, version],
-    );
-    const logs = useMemo(() => readAuditLogs(), [version]);
-
-    if (!currentAdmin) {
-        return <Navigate to="/login" replace />;
+  const refresh = useCallback(async () => {
+    setIsLoading(true);
+    setError("");
+    try {
+      const [userPage, logPage] = await Promise.all([
+        getAdminUsers({
+          q: query.trim(),
+          role: role || undefined,
+          active: active === "" ? undefined : active === "true",
+          page: 0,
+          size: 50,
+        }),
+        getAdminAuditLogs({ action: actionFilter || undefined, page: 0, size: 30 }),
+      ]);
+      setUsers(pageContent(userPage));
+      setLogs(pageContent(logPage));
+    } catch (loadError) {
+      setError(getApiErrorMessage(loadError));
+    } finally {
+      setIsLoading(false);
     }
+  }, [query, role, active, actionFilter]);
 
-    if (!isAdmin(currentAdmin)) {
-        return <Navigate to="/feed" replace />;
+  useEffect(() => {
+    const timer = window.setTimeout(refresh, 250);
+    return () => window.clearTimeout(timer);
+  }, [refresh]);
+
+  const submitAction = async (event) => {
+    event.preventDefault();
+    if (!pending) return;
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      alert("Vui lòng nhập lý do.");
+      return;
     }
+    const action = pending.action;
+    const target = pending.user;
+    setPending(null);
+    setReason("");
+    try {
+      if (action === "suspend") await suspendUser(target.id, trimmed);
+      else if (action === "activate") await activateUser(target.id, trimmed);
+      else await warnUser(target.id, trimmed);
+      await refresh();
+    } catch (actionError) {
+      alert(getApiErrorMessage(actionError));
+    }
+  };
 
-    const visibleLogs = logs.filter(
-        (log) => !actionFilter || log.action === actionFilter,
-    );
-    const activeCount = users.filter((user) => user.isActive).length;
+  const manageable = (account) =>
+    account.role !== "ADMIN" && String(account.id) !== String(currentAdmin?.id);
 
-    const openAction = (user, action) => {
-        setPending({ user, action });
-        setReason("");
-    };
+  const handleLogout = async () => {
+    if (!window.confirm("Bạn có chắc chắn muốn đăng xuất không?")) return;
+    try {
+      await logout();
+      window.location.replace("/login");
+    } catch (logoutError) {
+      alert(getApiErrorMessage(logoutError, "Không thể đăng xuất. Vui lòng thử lại."));
+    }
+  };
 
-    const submitAction = (event) => {
-        event.preventDefault();
+  const activeCount = users.filter((account) => account.isActive).length;
 
-        if (!pending) return;
-
-        const runner =
-            pending.action === "suspend"
-                ? suspendUser
-                : pending.action === "activate"
-                  ? activateUser
-                  : warnUser;
-        const result = runner(pending.user.id, reason);
-
-        if (!result.ok) {
-            setPending(null);
-            setReason("");
-            alert(result.message);
-            return;
-        }
-
-        setPending(null);
-        setReason("");
-        setVersion((current) => current + 1);
-    };
-
-    const handleLogout = () => {
-        if (!window.confirm("Bạn có chắc chắn muốn đăng xuất không?")) return;
-
-        logoutMockAccount();
-        window.location.replace("/login");
-    };
-
-    return (
-        <div className="admin-reports-page">
-            <header className="admin-reports-header">
-                <div className="admin-heading">
-                    <span className="admin-brand">🦋 MSN ADMIN</span>
-                    <h1>Quản lý người dùng</h1>
-                    <p>
-                        Tìm tài khoản, khóa hoặc mở khóa, và gửi cảnh báo kèm lý do.
-                    </p>
-                    <nav className="admin-nav">
-                        <NavLink to="/admin/reports">Báo cáo</NavLink>
-                        <NavLink to="/admin/users">Người dùng</NavLink>
-                    </nav>
-                </div>
-                <div className="admin-header-right">
-                    <div className="admin-account-info">
-                        <div className="admin-account-avatar">🛡️</div>
-                        <div>
-                            <strong>{currentAdmin.fullName}</strong>
-                            <small>{currentAdmin.email}</small>
-                            <span className="admin-role-label">ADMIN</span>
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        className="admin-logout-button"
-                        onClick={handleLogout}
-                    >
-                        🚪 Đăng xuất
-                    </button>
-                </div>
-            </header>
-
-            <div className="report-statistics">
-                <div className="report-stat-card">
-                    <span>Kết quả</span>
-                    <strong>{users.length}</strong>
-                </div>
-                <div className="report-stat-card resolved">
-                    <span>Đang hoạt động</span>
-                    <strong>{activeCount}</strong>
-                </div>
-                <div className="report-stat-card rejected">
-                    <span>Đã khóa</span>
-                    <strong>{users.length - activeCount}</strong>
-                </div>
-            </div>
-
-            <div className="report-toolbar">
-                <input
-                    type="search"
-                    placeholder="Tìm tên, username hoặc email..."
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                />
-                <select
-                    aria-label="Lọc vai trò"
-                    value={role}
-                    onChange={(event) => setRole(event.target.value)}
-                >
-                    <option value="">Mọi vai trò</option>
-                    <option value="USER">Người dùng</option>
-                    <option value="ADMIN">Quản trị viên</option>
-                </select>
-                <select
-                    aria-label="Lọc trạng thái"
-                    value={active}
-                    onChange={(event) => setActive(event.target.value)}
-                >
-                    <option value="">Mọi trạng thái</option>
-                    <option value="active">Đang hoạt động</option>
-                    <option value="locked">Đã khóa</option>
-                </select>
-            </div>
-
-            <div className="admin-user-table-wrap">
-                <table className="admin-user-table">
-                    <thead>
-                        <tr>
-                            <th>Người dùng</th>
-                            <th>Vai trò</th>
-                            <th>Trạng thái</th>
-                            <th>Thao tác</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {users.map((user) => {
-                            const manageable =
-                                user.role !== "ADMIN" &&
-                                String(user.id) !== String(currentAdmin.id);
-
-                            return (
-                                <tr key={user.id}>
-                                    <td>
-                                        <strong>{user.fullName}</strong>
-                                        <small>
-                                            @{user.username} · {user.email}
-                                        </small>
-                                    </td>
-                                    <td>{user.role === "ADMIN" ? "ADMIN" : "USER"}</td>
-                                    <td>
-                                        <span
-                                            className={
-                                                user.isActive
-                                                    ? "admin-user-status active"
-                                                    : "admin-user-status locked"
-                                            }
-                                        >
-                                            {user.isActive ? "Đang hoạt động" : "Đã khóa"}
-                                        </span>
-                                    </td>
-                                    <td className="admin-user-actions">
-                                        {manageable && user.isActive && (
-                                            <button
-                                                type="button"
-                                                onClick={() => openAction(user, "suspend")}
-                                            >
-                                                Khóa
-                                            </button>
-                                        )}
-                                        {manageable && !user.isActive && (
-                                            <button
-                                                type="button"
-                                                onClick={() => openAction(user, "activate")}
-                                            >
-                                                Mở khóa
-                                            </button>
-                                        )}
-                                        {manageable && (
-                                            <button
-                                                type="button"
-                                                onClick={() => openAction(user, "warn")}
-                                            >
-                                                Cảnh báo
-                                            </button>
-                                        )}
-                                        {!manageable && <span>Không quản lý</span>}
-                                    </td>
-                                </tr>
-                            );
-                        })}
-                        {users.length === 0 && (
-                            <tr>
-                                <td colSpan={4}>Không tìm thấy người dùng.</td>
-                            </tr>
-                        )}
-                    </tbody>
-                </table>
-            </div>
-
-            <section className="admin-audit">
-                <div className="admin-audit-heading">
-                    <h2>Nhật ký quản trị</h2>
-                    <select
-                        aria-label="Lọc nhật ký"
-                        value={actionFilter}
-                        onChange={(event) => setActionFilter(event.target.value)}
-                    >
-                        <option value="">Mọi hành động</option>
-                        <option value="SUSPENDED">Khóa tài khoản</option>
-                        <option value="ACTIVATED">Mở khóa</option>
-                        <option value="WARNED">Cảnh báo</option>
-                    </select>
-                </div>
-                {visibleLogs.length === 0 ? (
-                    <p>Chưa có thao tác nào.</p>
-                ) : (
-                    <ul>
-                        {visibleLogs.map((log) => {
-                            const actor = getAccountById(log.actorId);
-                            const target = getAccountById(log.targetUserId);
-
-                            return (
-                                <li key={log.id}>
-                                    <strong>{ACTION_LABELS[log.action] || log.action}</strong>
-                                    <span>
-                                        {actor?.fullName || "Admin"} →{" "}
-                                        {target?.fullName || "Người dùng"} · {log.reason}
-                                    </span>
-                                    <small>{formatDate(log.createdAt)}</small>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                )}
-            </section>
-
-            {pending && (
-                <div
-                    className="profile-report-overlay"
-                    onClick={() => setPending(null)}
-                >
-                    <form
-                        className="profile-report-modal"
-                        onClick={(event) => event.stopPropagation()}
-                        onSubmit={submitAction}
-                    >
-                        <h2>
-                            {pending.action === "suspend"
-                                ? "Khóa tài khoản"
-                                : pending.action === "activate"
-                                  ? "Mở khóa tài khoản"
-                                  : "Gửi cảnh báo"}
-                        </h2>
-                        <p>{pending.user.fullName}</p>
-                        <label>
-                            Lý do
-                            <textarea
-                                value={reason}
-                                maxLength={450}
-                                required
-                                onChange={(event) => setReason(event.target.value)}
-                            />
-                        </label>
-                        <div className="profile-report-actions">
-                            <button type="button" onClick={() => setPending(null)}>
-                                Hủy
-                            </button>
-                            <button type="submit">Xác nhận</button>
-                        </div>
-                    </form>
-                </div>
-            )}
+  return (
+    <div className="admin-reports-page">
+      <header className="admin-reports-header">
+        <div className="admin-heading">
+          <span className="admin-brand">🦋 MSN ADMIN</span>
+          <h1>Quản lý người dùng</h1>
+          <nav className="admin-nav">
+            <NavLink to="/admin/reports">Báo cáo</NavLink>
+            <NavLink to="/admin/users">Người dùng</NavLink>
+          </nav>
+          <p>Khóa, mở khóa và gửi cảnh báo cho tài khoản người dùng.</p>
         </div>
-    );
+        <div className="admin-header-right">
+          <div className="admin-account-info">
+            <div className="admin-account-avatar">🛡️</div>
+            <div>
+              <strong>{currentAdmin?.fullName}</strong>
+              <small>{currentAdmin?.email}</small>
+              <span className="admin-role-label">ADMIN</span>
+            </div>
+          </div>
+          <button type="button" className="admin-logout-button" onClick={handleLogout}>🚪 Đăng xuất</button>
+        </div>
+      </header>
+
+      {error && <p role="alert" className="report-empty">{error}</p>}
+
+      <div className="report-statistics">
+        <div className="report-stat-card">
+          <span>Trong danh sách</span>
+          <strong>{users.length}</strong>
+        </div>
+        <div className="report-stat-card resolved">
+          <span>Đang hoạt động</span>
+          <strong>{activeCount}</strong>
+        </div>
+        <div className="report-stat-card rejected">
+          <span>Đã khóa</span>
+          <strong>{users.length - activeCount}</strong>
+        </div>
+      </div>
+
+      <div className="report-toolbar">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Tìm tên, email, username"
+          aria-label="Tìm người dùng"
+        />
+        <select value={role} onChange={(event) => setRole(event.target.value)} aria-label="Vai trò">
+          <option value="">Mọi vai trò</option>
+          <option value="USER">USER</option>
+          <option value="ADMIN">ADMIN</option>
+        </select>
+        <select value={active} onChange={(event) => setActive(event.target.value)} aria-label="Trạng thái">
+          <option value="">Mọi trạng thái</option>
+          <option value="true">Đang hoạt động</option>
+          <option value="false">Đã khóa</option>
+        </select>
+      </div>
+
+      <div className="admin-user-table-wrap">
+        <table className="admin-user-table">
+          <thead>
+            <tr>
+              <th>Tên</th>
+              <th>Username</th>
+              <th>Email</th>
+              <th>Vai trò</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((account) => (
+              <tr key={account.id}>
+                <td>{account.fullName}</td>
+                <td>@{account.username}</td>
+                <td>{account.email}</td>
+                <td>{account.role}</td>
+                <td>
+                  <span className={`admin-user-status ${account.isActive ? "active" : "locked"}`}>
+                    {account.isActive ? "Đang hoạt động" : "Đã khóa"}
+                  </span>
+                </td>
+                <td>
+                  {manageable(account) ? (
+                    <div className="admin-user-actions">
+                      {account.isActive ? (
+                        <button type="button" onClick={() => setPending({ user: account, action: "suspend" })}>Khóa</button>
+                      ) : (
+                        <button type="button" onClick={() => setPending({ user: account, action: "activate" })}>Mở khóa</button>
+                      )}
+                      <button type="button" onClick={() => setPending({ user: account, action: "warn" })}>Cảnh báo</button>
+                    </div>
+                  ) : (
+                    <span>Không quản lý</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {!isLoading && users.length === 0 && (
+              <tr><td colSpan={6}>Không có người dùng phù hợp.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <section className="admin-audit">
+        <div className="admin-audit-heading">
+          <h2>Nhật ký</h2>
+          <select value={actionFilter} onChange={(event) => setActionFilter(event.target.value)} aria-label="Lọc nhật ký">
+            <option value="">Mọi hành động</option>
+            <option value="SUSPENDED">Khóa</option>
+            <option value="ACTIVATED">Mở khóa</option>
+            <option value="WARNED">Cảnh báo</option>
+          </select>
+        </div>
+        <ul>
+          {logs.map((log) => (
+            <li key={log.id}>
+              <strong>{ACTIONS[log.action] || log.action}</strong>
+              <small>
+                {log.actor?.fullName || "Quản trị"}
+                {" → "}
+                {log.targetUser?.fullName || "Người dùng"}
+                {log.reason ? ` · ${log.reason}` : ""}
+              </small>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {pending && (
+        <form className="admin-reason-dialog" onSubmit={submitAction}>
+          <h2>
+            {pending.action === "suspend" ? "Khóa" : pending.action === "activate" ? "Mở khóa" : "Cảnh báo"} {pending.user.fullName}
+          </h2>
+          <textarea
+            value={reason}
+            maxLength={450}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Lý do"
+            required
+          />
+          <button type="submit">Xác nhận</button>
+          <button type="button" onClick={() => { setPending(null); setReason(""); }}>Hủy</button>
+        </form>
+      )}
+    </div>
+  );
 }
 
 export default Users;

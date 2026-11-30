@@ -1,15 +1,12 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-
-import {
-  MOCK_ACCOUNTS,
-  MOCK_PASSWORD,
-  loginMockAccount,
-  isAdmin,
-} from "../../utils/mockAccounts";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/auth";
+import { getApiErrorMessage } from "../../api/http";
 
 function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { login, isInitializing } = useAuth();
 
   const [formData, setFormData] = useState({
     email: "",
@@ -18,8 +15,8 @@ function Login() {
 
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
-  const [submitMessage, setSubmitMessage] = useState("");
-  const [selectedAccount, setSelectedAccount] = useState("");
+  const [submitMessage, setSubmitMessage] = useState(location.state?.authMessage || "");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // XỬ LÝ NHẬP DỮ LIỆU
   const handleChange = (event) => {
@@ -35,7 +32,6 @@ function Login() {
       [name]: "",
     }));
 
-    setSelectedAccount("");
     setSubmitMessage("");
   };
 
@@ -62,105 +58,28 @@ function Login() {
   };
 
   // ĐĂNG NHẬP
-const handleLogin = (event) => {
-  event.preventDefault();
-
-  setSubmitMessage("");
-
-  if (!validateForm()) return;
-
-  const result = loginMockAccount(
-    formData.email,
-    formData.password
-  );
-
-  if (!result.success) {
-    setSubmitMessage(result.message);
-    return;
-  }
-
-  setFormData({
-    email: "",
-    password: "",
-  });
-
-  setShowPassword(false);
-
-  // ĐIỀU HƯỚNG THEO VAI TRÒ
-  navigate(
-    isAdmin(result.account)
-      ? "/admin/reports"
-      : "/feed",
-    {
-      replace: true,
-    }
-  );
-};
-  // CHỌN TÀI KHOẢN DEMO
-  const handleSelectAccount = (event) => {
-    const id = event.target.value;
-
-    setSelectedAccount(id);
-    setErrors({});
+  const handleLogin = async (event) => {
+    event.preventDefault();
     setSubmitMessage("");
+    if (!validateForm()) return;
 
-    const account = MOCK_ACCOUNTS.find(
-      (item) => String(item.id) === id
-    );
-
-    if (!account) {
-      setFormData({
-        email: "",
-        password: "",
+    setIsSubmitting(true);
+    try {
+      const session = await login({
+        email: formData.email.trim(),
+        password: formData.password,
       });
-
-      return;
+      const from = location.state?.from;
+      const destination = from?.pathname?.startsWith("/") && !from.pathname.startsWith("//")
+        ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+        : session.user.role === "ADMIN" ? "/admin/reports" : "/feed";
+      navigate(destination, { replace: true });
+    } catch (error) {
+      setSubmitMessage(getApiErrorMessage(error, "Email hoặc mật khẩu không đúng."));
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setFormData({
-      email: account.email,
-      password: MOCK_PASSWORD,
-    });
   };
-
-  // ĐĂNG NHẬP NHANH
-const handleDemoLogin = () => {
-  setErrors({});
-  setSubmitMessage("");
-
-  const account = MOCK_ACCOUNTS.find(
-    (item) =>
-      String(item.id) === selectedAccount
-  );
-
-  if (!account) {
-    setSubmitMessage(
-      "Vui lòng chọn tài khoản demo!"
-    );
-    return;
-  }
-
-  const result = loginMockAccount(
-    account.email,
-    MOCK_PASSWORD
-  );
-
-  if (!result.success) {
-    setSubmitMessage(result.message);
-    return;
-  }
-
-  // ĐIỀU HƯỚNG THEO VAI TRÒ
-  navigate(
-    isAdmin(result.account)
-      ? "/admin/reports"
-      : "/feed",
-    {
-      replace: true,
-    }
-  );
-};
-
   return (
     <div className="auth-container">
       <div className="auth-card">
@@ -293,93 +212,26 @@ const handleDemoLogin = () => {
           <button
             type="submit"
             className="login-button"
+            disabled={isSubmitting || isInitializing}
           >
-            Đăng nhập
+            {isSubmitting ? "Đang đăng nhập…" : "Đăng nhập"}
           </button>
 
         </form>
 
-        {/* PHÂN CÁCH */}
-        <div className="login-divider">
-          <span />
-          <small>Hoặc</small>
-          <span />
-        </div>
-
-        {/* TÀI KHOẢN MOCK */}
-        <div className="mock-account-panel">
-
-          <div className="mock-account-heading">
-            <span>👥</span>
-
-            <div>
-              <strong>Tài khoản trải nghiệm</strong>
-
-              <small>
-                Chọn tài khoản để kiểm thử MiniSocial
-              </small>
-            </div>
+        {import.meta.env.VITE_OAUTH_ENABLED === "true" && (
+          <div className="oauth-login-actions">
+            {["google", "facebook"].map((provider) => (
+              <a
+                key={provider}
+                className="demo-login-button"
+                href={`${(import.meta.env.VITE_OAUTH_BASE_URL || "http://localhost:8080").replace(/\/$/, "")}/oauth2/authorization/${provider}`}
+              >
+                Tiếp tục với {provider === "google" ? "Google" : "Facebook"}
+              </a>
+            ))}
           </div>
-
-          <label htmlFor="mockAccount">
-            Chọn tài khoản demo
-          </label>
-
-          <select
-            id="mockAccount"
-            value={selectedAccount}
-            onChange={handleSelectAccount}
-          >
-            <option value="">
-              -- Chọn tài khoản --
-            </option>
-
-            <optgroup label="Người dùng - USER">
-  {MOCK_ACCOUNTS
-    .filter((account) => account.role === "USER")
-    .map((account) => (
-      <option
-        key={account.id}
-        value={account.id}
-      >
-        {account.fullName}
-      </option>
-    ))}
-</optgroup>
-
-<optgroup label="Quản trị viên - ADMIN">
-  {MOCK_ACCOUNTS
-    .filter((account) => account.role === "ADMIN")
-    .map((account) => (
-      <option
-        key={account.id}
-        value={account.id}
-      >
-        {account.fullName} (Admin)
-      </option>
-    ))}
-</optgroup>
-          </select>
-
-          <div className="mock-account-password">
-            Mật khẩu demo:{" "}
-            <strong>{MOCK_PASSWORD}</strong>
-          </div>
-
-          <button
-            type="button"
-            className="demo-login-button"
-            onClick={handleDemoLogin}
-          >
-            Đăng nhập nhanh
-          </button>
-
-          <p className="demo-login-note">
-            Chế độ giả lập dành cho kiểm thử Frontend.
-            Chưa kết nối Backend.
-          </p>
-
-        </div>
+        )}
 
         {/* ĐĂNG KÝ */}
         <div className="auth-footer">

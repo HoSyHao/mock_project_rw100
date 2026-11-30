@@ -1,55 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-
-import {
-  MOCK_ACCOUNTS,
-  ACCOUNT_EVENT,
-  getCurrentAccount,
-  readAccountData,
-  isUser,
-} from "../utils/mockAccounts";
-
-const PROFILE_KEY = "miniSocialProfile";
-const PROFILE_EVENT = "miniSocialProfileUpdated";
-// ĐỌC THÔNG TIN TÀI KHOẢN HIỆN TẠI
-function readProfile() {
-  const account =
-    getCurrentAccount() || MOCK_ACCOUNTS[0];
-
-  const defaultProfile = {
-    ...account,
-    avatar: account.avatar || "",
-  };
-
-  try {
-    // GIỮ LẠI HỒ SƠ CŨ CỦA TÀI KHOẢN A
-    const legacyProfile =
-      account.id === 1
-        ? JSON.parse(
-            localStorage.getItem(PROFILE_KEY) || "{}"
-          )
-        : {};
-
-    const savedProfile = readAccountData(
-      PROFILE_KEY,
-      legacyProfile,
-      account.id
-    );
-
-    return {
-      ...defaultProfile,
-      ...savedProfile,
-      id: account.id,
-      username: account.username,
-      email: account.email,
-    };
-  } catch {
-    return defaultProfile;
-  }
-}
+import { useAuth } from "../context/auth";
+import { toUserView } from "../api/adapters";
 
 function Sidebar() {
-  const [profile, setProfile] = useState(readProfile);
+  const { user } = useAuth();
+  const profile = toUserView(user) || { fullName: "Người dùng", avatar: "", cover: "" };
 
   const location = useLocation();
 
@@ -100,38 +56,6 @@ function Sidebar() {
     location.pathname,
   ]);
 
-  // ĐỒNG BỘ THÔNG TIN NGƯỜI DÙNG
-useEffect(() => {
-  const refreshProfile = () => {
-    setProfile(readProfile());
-  };
-
-  refreshProfile();
-
-  const events = [
-    ACCOUNT_EVENT,
-    PROFILE_EVENT,
-    "storage",
-    "focus",
-  ];
-
-  events.forEach((event) => {
-    window.addEventListener(
-      event,
-      refreshProfile
-    );
-  });
-
-  return () => {
-    events.forEach((event) => {
-      window.removeEventListener(
-        event,
-        refreshProfile
-      );
-    });
-  };
-}, []);
-
   const getMenuClass = ({ isActive }) =>
     `sidebar-menu${isActive ? " active" : ""}`;
 
@@ -147,7 +71,7 @@ useEffect(() => {
     setIsFriendsOpen(false);
   };
   // CHỈ HIỂN THỊ SIDEBAR CHO USER
-if (!isUser()) {
+if (profile.role !== "USER") {
   return null;
 }
 

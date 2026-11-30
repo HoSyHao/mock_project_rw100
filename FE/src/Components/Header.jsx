@@ -1,63 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-
-import {
-  MOCK_ACCOUNTS,
-  ACCOUNT_EVENT,
-  getCurrentAccount,
-  switchMockAccount,
-  logoutMockAccount,
-  readAccountData,
-  isAdmin,
-  isUser,
-} from "../utils/mockAccounts";
+import { useAuth } from "../context/auth";
+import { toUserView } from "../api/adapters";
 
 import {
   getUnreadCount,
   UPDATE_EVENT as NOTIFICATION_EVENT,
 } from "../Pages/notification/notificationUtils";
-const PROFILE_KEY = "miniSocialProfile";
 const PROFILE_EVENT = "miniSocialProfileUpdated";
-
-// LẤY TÀI KHOẢN HIỆN TẠI
-function readCurrentAccount() {
-  return getCurrentAccount() || MOCK_ACCOUNTS[0];
-}
-
-// ĐỌC THÔNG TIN CÁ NHÂN
-function readProfile(account = readCurrentAccount()) {
-
-  const defaultProfile = {
-    ...account,
-    avatar: account.avatar || "",
-  };
-
-  try {
-    // GIỮ LẠI HỒ SƠ CŨ CỦA TÀI KHOẢN A
-    const legacyProfile =
-      account.id === 1
-        ? JSON.parse(
-            localStorage.getItem(PROFILE_KEY) || "{}"
-          )
-        : {};
-
-    const savedProfile = readAccountData(
-      PROFILE_KEY,
-      legacyProfile,
-      account.id
-    );
-
-    return {
-      ...defaultProfile,
-      ...savedProfile,
-      id: account.id,
-      username: account.username,
-      email: account.email,
-    };
-  } catch {
-    return defaultProfile;
-  }
-}
 
 // LẤY MÀU AVATAR THEO TÀI KHOẢN
 function getAvatarStyle(user) {
@@ -89,16 +39,14 @@ function getAvatarLetter(name) {
 
 function Header() {
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
+  const currentAccount = toUserView(user) || { fullName: "", email: "", avatar: "" };
 
-  const [currentAccount, setCurrentAccount] =
-    useState(readCurrentAccount);
-
-  const [unreadCount, setUnreadCount] =
-    useState(getUnreadCount);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const [searchText, setSearchText] = useState("");
 
-  const [profile, setProfile] = useState(readProfile);
+  const profile = currentAccount;
 
   const [showAccountMenu, setShowAccountMenu] =
     useState(false);
@@ -121,18 +69,14 @@ function Header() {
   // ĐỒNG BỘ TÀI KHOẢN VÀ HỒ SƠ
   useEffect(() => {
     const refreshData = () => {
-      setCurrentAccount(readCurrentAccount());
-      setProfile(readProfile());
-      setUnreadCount(getUnreadCount());
+      getUnreadCount().then(setUnreadCount).catch(() => setUnreadCount(0));
     };
 
     refreshData();
 
     const events = [
-      ACCOUNT_EVENT,
       PROFILE_EVENT,
       NOTIFICATION_EVENT,
-      "storage",
       "focus",
     ];
 
@@ -187,48 +131,13 @@ function Header() {
     };
   }, []);
 
-  // CHUYỂN ĐỔI TÀI KHOẢN
-const handleSwitchAccount = (account) => {
-  if (!account) return;
-
-  if (!isUser(account) && !isAdmin(account)) {
-    alert("Vai trò tài khoản không hợp lệ!");
-    return;
-  }
-
-  if (account.id === currentAccount.id) {
-    setShowAccountMenu(false);
-    return;
-  }
-
-  const success = switchMockAccount(account.id);
-
-  if (!success) {
-    alert("Không thể chuyển đổi tài khoản!");
-    return;
-  }
-
-  setShowAccountMenu(false);
-  setSearchText("");
-
-  // ĐIỀU HƯỚNG THEO VAI TRÒ
-  const targetPath = isAdmin(account)
-    ? "/admin/reports"
-    : "/feed";
-
-  // TẢI LẠI STATE CỦA TÀI KHOẢN MỚI
-  window.location.replace(targetPath);
-};
-  // ĐĂNG XUẤT
-  const handleLogout = () => {
-    const confirmed = window.confirm(
-      "Bạn có chắc chắn muốn đăng xuất không?"
-    );
+  const handleLogout = async () => {
+    const confirmed = window.confirm("Bạn có chắc chắn muốn đăng xuất không?");
 
     if (!confirmed) return;
 
     try {
-      logoutMockAccount();
+      await logout();
 
       setShowAccountMenu(false);
 
@@ -255,7 +164,7 @@ const handleSwitchAccount = (account) => {
   };
 
   // CHỈ HIỂN THỊ HEADER CHO USER
-if (!isUser(currentAccount)) {
+if (currentAccount.role !== "USER") {
   return null;
 }
 
@@ -396,7 +305,7 @@ if (!isUser(currentAccount)) {
                   <strong>{profile.fullName}</strong>
                   <small>{currentAccount.email}</small>
                   <span className="account-role-label">
-  {isAdmin(currentAccount)
+  {currentAccount.role === "ADMIN"
     ? "Quản trị viên · ADMIN"
     : "Người dùng · USER"}
 </span>
@@ -455,69 +364,6 @@ if (!isUser(currentAccount)) {
 
               <div className="account-menu-divider" />
 
-              {/* CHUYỂN ĐỔI TÀI KHOẢN */}
-              <h4 className="account-menu-title">
-                Chuyển đổi tài khoản
-              </h4>
-
-              <div className="account-switch-list">
-                {MOCK_ACCOUNTS.map((account) => {
-                  const isCurrent =
-                    account.id === currentAccount.id;
-
-                  const accountProfile = readProfile(account);
-
-                  return (
-                    <button
-                      type="button"
-                      key={account.id}
-                      className={
-                        `account-switch-item${
-                          isCurrent ? " active" : ""
-                        }`
-                      }
-                      aria-pressed={isCurrent}
-                      onClick={() =>
-                        handleSwitchAccount(account)
-                      }
-                    >
-                      <div
-  className="account-menu-avatar"
-  style={getAvatarStyle(accountProfile)}
->
-  {renderAvatar(accountProfile)}
-</div>
-
-                      <div className="account-switch-info">
-  <strong>
-    {accountProfile.fullName}
-
-    {isAdmin(account) && (
-      <span className="account-admin-badge">
-        ADMIN
-      </span>
-    )}
-  </strong>
-
-  <small>
-    {isCurrent
-      ? "Đang sử dụng"
-      : account.email}
-  </small>
-</div>
-
-                      {isCurrent && (
-                        <span className="account-current-check">
-                          ✓
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="account-menu-divider" />
-
               {/* ĐĂNG XUẤT */}
               <button
                 type="button"
@@ -532,7 +378,7 @@ if (!isUser(currentAccount)) {
               </button>
 
               <p className="account-menu-note">
-                MiniSocial · Chế độ kiểm thử Frontend
+                MiniSocial · Phiên đăng nhập bảo mật
               </p>
 
             </div>

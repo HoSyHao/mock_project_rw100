@@ -1,33 +1,16 @@
 
-import { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
 import {
-  STORAGE_KEY,
   UPDATE_EVENT,
-  PREFS_EVENT,
-  PREFS_KEY,
-  NOTIFICATION_PREF_OPTIONS,
-  getSavedNotifications,
-  getNotificationPreferences,
-  saveNotificationPreferences,
-  markNotificationRead,
-  markAllNotificationsRead,
-  deleteNotification,
-  deleteAllNotifications,
   formatNotificationTime,
 } from "./notificationUtils";
-
-import {
-  ACCOUNT_EVENT,
-  getAccountById,
-  getAccountByName,
-  getCurrentAccount,
-  isUser,
-} from "../../utils/mockAccounts";
-
-const PROFILE_KEY = "miniSocialProfile";
-const PROFILE_EVENT = "miniSocialProfileUpdated";
+import { useAuth } from "../../context/auth";
+import { toNotificationView, toUserView } from "../../api/adapters";
+import { getApiErrorMessage } from "../../api/http";
+import { pageContent } from "../../api/apiResponse";
+import { getNotifications, getUnreadNotificationCount, getNotificationPreferences, updateNotificationPreferences, markNotificationRead, markAllNotificationsRead, deleteNotification, deleteAllNotifications } from "../../api/notifications";
 
 // TÌM KIẾM KHÔNG PHÂN BIỆT DẤU
 function normalizeText(value) {
@@ -116,76 +99,43 @@ function NotificationAvatar({ avatar, name, color }) {
 }
 
 function Notifications() {
-  const [notifications, setNotifications] = useState(
-    getSavedNotifications
-  );
+  const { user } = useAuth();
+  const account = toUserView(user);
+  const [preferences, setPreferences] = useState({ socialEnabled: true, messagesEnabled: true });
+  const [preferenceMessage, setPreferenceMessage] = useState("");
+  const [notifications, setNotifications] = useState([]);
+  const [unreadTotal, setUnreadTotal] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const [activeTab, setActiveTab] = useState("all");
   const [searchText, setSearchText] = useState("");
   const [activeType, setActiveType] = useState("all");
-  const [preferences, setPreferences] = useState(getNotificationPreferences);
-  const [preferenceStatus, setPreferenceStatus] = useState("");
-  const [searchParams] = useSearchParams();
 
   const [, setClock] = useState(0);
 
   const navigate = useNavigate();
 
- // ĐỒNG BỘ DỮ LIỆU
+ const refreshNotifications = useCallback(async ({ signalHeader = false } = {}) => {
+   setIsLoading(true);
+   setLoadError("");
+   try {
+     const [page, unreadResponse] = await Promise.all([
+       getNotifications({ page: 0, size: 100 }),
+       getUnreadNotificationCount(),
+     ]);
+     setNotifications(pageContent(page).map(toNotificationView));
+     setUnreadTotal(Number(unreadResponse?.count || 0));
+     if (signalHeader) window.dispatchEvent(new Event(UPDATE_EVENT));
+   } catch (error) {
+     setLoadError(getApiErrorMessage(error));
+   } finally {
+     setIsLoading(false);
+   }
+ }, []);
+
 useEffect(() => {
-  const refreshData = () => {
-    setNotifications(getSavedNotifications());
-    setPreferences(getNotificationPreferences());
-  };
-
-  const handleStorage = (event) => {
-    const key = event.key;
-
-    if (
-      key === null ||
-      key === STORAGE_KEY ||
-      key === PROFILE_KEY ||
-      key === PREFS_KEY ||
-      key?.startsWith(`${STORAGE_KEY}_`) ||
-      key?.startsWith(`${PROFILE_KEY}_`) ||
-      key?.startsWith(`${PREFS_KEY}_`)
-    ) {
-      refreshData();
-    }
-  };
-
-  refreshData();
-
-  window.addEventListener(
-    UPDATE_EVENT,
-    refreshData
-  );
-
-  window.addEventListener(
-    PREFS_EVENT,
-    refreshData
-  );
-
-  window.addEventListener(
-    PROFILE_EVENT,
-    refreshData
-  );
-
-  window.addEventListener(
-    ACCOUNT_EVENT,
-    refreshData
-  );
-
-  window.addEventListener(
-    "storage",
-    handleStorage
-  );
-
-  window.addEventListener(
-    "focus",
-    refreshData
-  );
-
+  refreshNotifications();
   // CẬP NHẬT THỜI GIAN MỖI PHÚT
   const timer = setInterval(() => {
     setClock((previous) => previous + 1);
@@ -193,73 +143,36 @@ useEffect(() => {
 
   return () => {
     clearInterval(timer);
-
-    window.removeEventListener(
-      UPDATE_EVENT,
-      refreshData
-    );
-
-    window.removeEventListener(
-      PREFS_EVENT,
-      refreshData
-    );
-
-    window.removeEventListener(
-      PROFILE_EVENT,
-      refreshData
-    );
-
-    window.removeEventListener(
-      ACCOUNT_EVENT,
-      refreshData
-    );
-
-    window.removeEventListener(
-      "storage",
-      handleStorage
-    );
-
-    window.removeEventListener(
-      "focus",
-      refreshData
-    );
   };
-}, []);
+}, [refreshNotifications]);
 
 useEffect(() => {
-  if (searchParams.get("settings") !== "1") return;
+  getNotificationPreferences()
+    .then((value) => setPreferences({
+      socialEnabled: Boolean(value?.socialEnabled),
+      messagesEnabled: Boolean(value?.messagesEnabled),
+    }))
+    .catch(() => {});
+}, []);
 
-  document.getElementById("notification-settings")?.scrollIntoView({
-    behavior: "smooth",
-    block: "start",
-  });
-}, [searchParams]);
-
-const updatePreference = (key, enabled) => {
-  const next = {
-    ...preferences,
-    [key]: enabled,
-  };
-
+const updatePreference = async (key, enabled) => {
+  const next = { ...preferences, [key]: enabled };
   setPreferences(next);
-
-  const saved = saveNotificationPreferences(next);
-  setPreferenceStatus(
-    saved
-      ? "Đã lưu tùy chọn thông báo."
-      : "Không thể lưu tùy chọn thông báo.",
-  );
+  setPreferenceMessage("");
+  try {
+    const saved = await updateNotificationPreferences(next);
+    setPreferences({
+      socialEnabled: Boolean(saved?.socialEnabled),
+      messagesEnabled: Boolean(saved?.messagesEnabled),
+    });
+    setPreferenceMessage("Đã lưu tùy chọn thông báo.");
+  } catch (error) {
+    setPreferenceMessage(getApiErrorMessage(error));
+  }
 };
 
- // KIỂM TRA NGƯỜI GỬI LÀ TÀI KHOẢN HIỆN TẠI
 const isCurrentUser = (item) => {
-  const account = getCurrentAccount();
-
-  return Boolean(
-    account &&
-    item.senderId != null &&
-    String(item.senderId) === String(account.id)
-  );
+  return Boolean(account && item.senderId != null && String(item.senderId) === String(account.id));
 };
 
 // HIỂN THỊ TÊN NGƯỜI GỬI
@@ -283,12 +196,8 @@ const getAvatar = (item) => {
   };
 
   // ĐẾM THÔNG BÁO
-  const unreadCount = notifications.filter(
-    (item) => !item.read
-  ).length;
-
-  const readCount =
-    notifications.length - unreadCount;
+  const unreadCount = unreadTotal;
+  const readCount = notifications.filter((item) => item.read).length;
 
   // LỌC VÀ TÌM KIẾM THÔNG BÁO
   const filteredNotifications =
@@ -345,39 +254,38 @@ if (activeType === "friend") {
     });
 
   // KIỂM TRA KẾT QUẢ LƯU
-  const checkResult = (success) => {
-    if (!success) {
-      alert("Không thể cập nhật thông báo!");
-    }
-
-    return success;
-  };
-
   // ĐÁNH DẤU ĐÃ ĐỌC
-  const handleMarkRead = (id) => {
-    return checkResult(
-      markNotificationRead(id)
-    );
+  const handleMarkRead = async (id) => {
+    try {
+      await markNotificationRead(id);
+      await refreshNotifications({ signalHeader: true });
+      return true;
+    } catch (error) {
+      alert(getApiErrorMessage(error));
+      return false;
+    }
   };
 
   // ĐÁNH DẤU TẤT CẢ ĐÃ ĐỌC
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
     if (unreadCount === 0) return;
 
-    checkResult(
-      markAllNotificationsRead()
-    );
+    try {
+      await markAllNotificationsRead();
+      await refreshNotifications({ signalHeader: true });
+    } catch (error) { alert(getApiErrorMessage(error)); }
   };
 
   // XÓA MỘT THÔNG BÁO
-  const handleDelete = (id) => {
-    checkResult(
-      deleteNotification(id)
-    );
+  const handleDelete = async (id) => {
+    try {
+      await deleteNotification(id);
+      await refreshNotifications({ signalHeader: true });
+    } catch (error) { alert(getApiErrorMessage(error)); }
   };
 
   // XÓA TẤT CẢ THÔNG BÁO
-  const handleDeleteAll = () => {
+  const handleDeleteAll = async () => {
     if (notifications.length === 0) return;
 
     const confirmed = window.confirm(
@@ -386,31 +294,23 @@ if (activeType === "friend") {
 
     if (!confirmed) return;
 
-    checkResult(
-      deleteAllNotifications()
-    );
+    try {
+      await deleteAllNotifications();
+      await refreshNotifications({ signalHeader: true });
+    } catch (error) { alert(getApiErrorMessage(error)); }
   };
 
 // MỞ THÔNG BÁO
-const handleOpenNotification = (item) => {
-  const account = getCurrentAccount();
-
+const handleOpenNotification = async (item) => {
   // KIỂM TRA QUYỀN USER
-  if (!item || !isUser(account)) {
+  if (!item || account?.role !== "USER") {
     return;
   }
 
   // KIỂM TRA NGƯỜI NHẬN THÔNG BÁO
-  if (
-    item.receiverId != null &&
-    String(item.receiverId) !== String(account.id)
-  ) {
-    return;
-  }
-
   // ĐÁNH DẤU ĐÃ ĐỌC
   if (!item.read) {
-    const success = handleMarkRead(item.id);
+    const success = await handleMarkRead(item.id);
 
     if (!success) return;
   }
@@ -424,15 +324,7 @@ const handleOpenNotification = (item) => {
   }
 
   // TÌM TÀI KHOẢN NGƯỜI GỬI
-  const sender =
-    item.senderId != null
-      ? getAccountById(item.senderId)
-      : getAccountByName(item.name);
-
-  // KHÔNG CHUYỂN HƯỚNG ĐẾN ADMIN
-  if (sender && !isUser(sender)) {
-    return;
-  }
+  const senderId = item.senderId;
 
   // THÔNG BÁO TƯƠNG TÁC BÀI VIẾT
   const isPostInteraction = [
@@ -455,12 +347,9 @@ const handleOpenNotification = (item) => {
 
   // THÔNG BÁO TIN NHẮN
   if (item.type === "message") {
-    if (
-      isUser(sender) &&
-      String(sender.id) !== String(account.id)
-    ) {
+    if (senderId && String(senderId) !== String(account.id)) {
       navigate(
-        `/messages?userId=${sender.id}`
+        `/messages?userId=${senderId}`
       );
     }
 
@@ -474,9 +363,9 @@ const handleOpenNotification = (item) => {
   }
 
   // MỞ TRANG CÁ NHÂN NGƯỜI GỬI
-  if (isUser(sender)) {
+  if (senderId) {
     navigate(
-      `/profile?userId=${sender.id}`
+      `/profile?userId=${senderId}`
     );
 
     return;
@@ -506,6 +395,9 @@ const handleOpenNotification = (item) => {
   return (
     <div className="notifications-page">
 
+      {loadError && <p role="alert" className="profile-field-error">{loadError}</p>}
+      {isLoading && <p role="status">Đang tải thông báo…</p>}
+
       {/* HEADER */}
       <header className="notifications-header">
         <div>
@@ -524,19 +416,6 @@ const handleOpenNotification = (item) => {
         </div>
 
         <div className="notifications-header-actions">
-          <button
-            type="button"
-            className="notifications-settings-button"
-            onClick={() =>
-              document.getElementById("notification-settings")?.scrollIntoView({
-                behavior: "smooth",
-                block: "start",
-              })
-            }
-          >
-            Cài đặt thông báo
-          </button>
-
           <button
             type="button"
             className="notifications-mark-all"
@@ -560,32 +439,27 @@ const handleOpenNotification = (item) => {
       <section className="notification-settings" id="notification-settings">
         <div className="notification-settings-heading">
           <h2>Cài đặt thông báo</h2>
-          <p>Bật hoặc tắt từng loại. Tùy chọn được lưu cho tài khoản đang đăng nhập.</p>
-          {preferenceStatus && <small>{preferenceStatus}</small>}
+          <p>Backend lưu hai nhóm: tương tác xã hội và tin nhắn.</p>
         </div>
         <div className="notification-settings-list">
-          {NOTIFICATION_PREF_OPTIONS.map((option) => {
-            const enabled = preferences[option.key] !== false;
-
-            return (
-              <label key={option.key} className="notification-setting-row">
-                <span>
-                  <strong>{option.label}</strong>
-                  <small>{enabled ? "Đang bật" : "Đang tắt"}</small>
-                </span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label={option.label}
-                  checked={enabled}
-                  onChange={(event) =>
-                    updatePreference(option.key, event.target.checked)
-                  }
-                />
-              </label>
-            );
-          })}
+          <label>
+            <input
+              type="checkbox"
+              checked={preferences.socialEnabled}
+              onChange={(event) => updatePreference("socialEnabled", event.target.checked)}
+            />
+            Thông báo xã hội (thích, bình luận, bạn bè, theo dõi)
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={preferences.messagesEnabled}
+              onChange={(event) => updatePreference("messagesEnabled", event.target.checked)}
+            />
+            Tin nhắn
+          </label>
         </div>
+        {preferenceMessage && <small>{preferenceMessage}</small>}
       </section>
 
       {/* DANH SÁCH THÔNG BÁO */}
