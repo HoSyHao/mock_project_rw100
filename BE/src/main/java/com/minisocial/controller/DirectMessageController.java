@@ -1,5 +1,6 @@
 package com.minisocial.controller;
 
+import com.minisocial.dto.request.CreateGroupConversationRequest;
 import com.minisocial.dto.request.SendDirectMessageRequest;
 import com.minisocial.dto.request.SendMediaMessageRequest;
 import com.minisocial.dto.request.SetDirectMessageReactionRequest;
@@ -49,6 +50,11 @@ public class DirectMessageController {
     @PutMapping("/direct/{otherUserId}")
     public ApiResponse<ConversationResponse> openDirect(@PathVariable Long otherUserId) {
         return ApiResponse.success(directMessageService.openDirectConversation(otherUserId));
+    }
+
+    @PostMapping("/groups")
+    public ApiResponse<ConversationResponse> createGroup(@Valid @RequestBody CreateGroupConversationRequest request) {
+        return ApiResponse.success("Đã tạo nhóm", directMessageService.createGroupConversation(request));
     }
 
     @GetMapping("/{conversationId}/messages")

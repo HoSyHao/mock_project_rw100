@@ -21,12 +21,24 @@ public class Conversation {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "conversation_type", nullable = false, length = 10)
+    @Builder.Default
+    private Type conversationType = Type.DIRECT;
+
+    @Column(length = 100)
+    private String title;
+
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_low_id", nullable = false)
+    @JoinColumn(name = "created_by")
+    private User createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_low_id")
     private User userLow;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_high_id", nullable = false)
+    @JoinColumn(name = "user_high_id")
     private User userHigh;
 
     @Column(name = "last_message_at")
@@ -39,4 +51,8 @@ public class Conversation {
     @LastModifiedDate
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    public enum Type {
+        DIRECT, GROUP
+    }
 }

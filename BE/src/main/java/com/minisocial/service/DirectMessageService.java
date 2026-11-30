@@ -1,12 +1,15 @@
 package com.minisocial.service;
 
+import com.minisocial.dto.request.CreateGroupConversationRequest;
 import com.minisocial.dto.request.SendDirectMessageRequest;
 import com.minisocial.dto.response.ConversationResponse;
 import com.minisocial.dto.response.DirectMessageResponse;
 import com.minisocial.dto.response.DirectMessageReplyResponse;
 import com.minisocial.dto.response.DirectMessageTypingResponse;
 import com.minisocial.dto.response.DirectMessageSummaryResponse;
+import com.minisocial.dto.response.UserSummaryResponse;
 import com.minisocial.entity.Conversation;
+import com.minisocial.entity.Friendship;
 import com.minisocial.entity.ConversationParticipant;
 import com.minisocial.entity.DirectMessage;
 import com.minisocial.entity.DirectMessageReaction;
@@ -14,6 +17,7 @@ import com.minisocial.entity.Notification;
 import com.minisocial.entity.User;
 import com.minisocial.exception.AppException;
 import com.minisocial.repository.ConversationParticipantRepository;
+import com.minisocial.repository.FriendshipRepository;
 import com.minisocial.repository.ConversationRepository;
 import com.minisocial.repository.DirectMessageRepository;
 import com.minisocial.repository.DirectMessageReactionRepository;
@@ -32,6 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -57,6 +63,7 @@ public class DirectMessageService {
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final UserBlockRepository userBlockRepository;
+    private final FriendshipRepository friendshipRepository;
     private final SecurityUtils securityUtils;
     private final NotificationService notificationService;
     private final ApplicationEventPublisher eventPublisher;
@@ -89,9 +96,15 @@ public class DirectMessageService {
                         ConversationParticipantRepository.UnreadCountProjection::getConversationId,
                         ConversationParticipantRepository.UnreadCountProjection::getUnreadCount));
 
+        Map<Long, List<UserSummaryResponse>> members = participantRepository.findByConversationIdIn(ids).stream()
+                .collect(Collectors.groupingBy(participant -> participant.getConversation().getId(),
+                        Collectors.mapping(participant -> PostService.mapToUserSummary(participant.getUser()),
+                                Collectors.toList())));
+
         return conversations.map(conversation -> toConversationResponse(conversation, currentUser.getId(),
                 latestMessages.get(conversation.getId()), unreadCounts.getOrDefault(conversation.getId(), 0L),
-                currentParticipants.get(conversation.getId()).getContactNickname()));
+                currentParticipants.get(conversation.getId()).getContactNickname(),
+                members.getOrDefault(conversation.getId(), List.of())));
     }
 
     @Transactional
@@ -115,7 +128,43 @@ public class DirectMessageService {
         ConversationParticipant currentParticipant = participantRepository
                 .findByConversationIdAndUserId(conversation.getId(), currentUser.getId()).orElseThrow();
         return toConversationResponse(conversation, currentUser.getId(), null, 0,
-                currentParticipant.getContactNickname());
+                currentParticipant.getContactNickname(), List.of());
+    }
+
+    @Transactional
+    public ConversationResponse createGroupConversation(CreateGroupConversationRequest request) {
+        User currentUser = securityUtils.getCurrentUser();
+        String title = request.getTitle().trim();
+        LinkedHashSet<Long> memberIds = new LinkedHashSet<>();
+        for (Long memberId : request.getMemberIds()) {
+            if (memberId != null && !memberId.equals(currentUser.getId())) {
+                memberIds.add(memberId);
+            }
+        }
+        if (memberIds.isEmpty()) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Nhóm cần ít nhất một thành viên khác");
+        }
+        List<User> members = new ArrayList<>();
+        members.add(currentUser);
+        for (Long memberId : memberIds) {
+            User member = findAvailableUser(memberId);
+            ensureNotBlocked(currentUser.getId(), member.getId());
+            if (!friendshipRepository.existsFriendshipBetween(currentUser.getId(), member.getId(), Friendship.Status.ACCEPTED)) {
+                throw new AppException(HttpStatus.BAD_REQUEST, "Chỉ có thể thêm bạn bè vào nhóm");
+            }
+            members.add(member);
+        }
+        Conversation conversation = conversationRepository.save(Conversation.builder()
+                .conversationType(Conversation.Type.GROUP)
+                .title(title)
+                .createdBy(currentUser)
+                .build());
+        LocalDateTime joinedAt = LocalDateTime.now();
+        for (User member : members) {
+            participantRepository.insertIfAbsent(conversation.getId(), member.getId(), joinedAt);
+        }
+        List<UserSummaryResponse> summaries = members.stream().map(PostService::mapToUserSummary).toList();
+        return toConversationResponse(conversation, currentUser.getId(), null, 0, null, summaries);
     }
 
     @Transactional(readOnly = true)
@@ -167,9 +216,10 @@ public class DirectMessageService {
         if (updated == 0) throw new AppException(HttpStatus.FORBIDDEN, "Bạn không tham gia cuộc trò chuyện này");
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Cuộc trò chuyện không tồn tại"));
-        Long recipientUserId = conversation.getUserLow().getId().equals(currentUser.getId())
-                ? conversation.getUserHigh().getId() : conversation.getUserLow().getId();
-        eventPublisher.publishEvent(new DirectMessageRead(conversationId, currentUser.getId(), recipientUserId, readAt));
+        for (User recipient : otherUsers(conversation, currentUser.getId())) {
+            eventPublisher.publishEvent(new DirectMessageRead(
+                    conversationId, currentUser.getId(), recipient.getId(), readAt));
+        }
     }
 
     @Transactional
@@ -227,13 +277,13 @@ public class DirectMessageService {
         ensureConversationVisible(conversationId, sender.getId());
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Cuộc trò chuyện không tồn tại"));
-        Long recipientId = conversation.getUserLow().getId().equals(sender.getId())
-                ? conversation.getUserHigh().getId() : conversation.getUserLow().getId();
-
         TypingKey key = new TypingKey(conversationId, sender.getId(), principal.sessionId());
         if (typing && !allowTypingNotice(key)) return;
         if (!typing && lastTypingNoticeAt.remove(key) == null) return;
-        eventPublisher.publishEvent(new DirectMessageTyping(conversationId, sender.getId(), recipientId, typing));
+        for (User recipient : otherUsers(conversation, sender.getId())) {
+            eventPublisher.publishEvent(new DirectMessageTyping(
+                    conversationId, sender.getId(), recipient.getId(), typing));
+        }
     }
 
     @Transactional
@@ -274,18 +324,22 @@ public class DirectMessageService {
         DirectMessage replyTo = findReplyTarget(conversationId, replyToMessageId);
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Cuộc trò chuyện không tồn tại"));
-        User recipient = conversation.getUserLow().getId().equals(sender.getId())
-                ? conversation.getUserHigh() : conversation.getUserLow();
+        List<User> recipients = otherUsers(conversation, sender.getId());
         DirectMessage message = messageRepository.save(DirectMessage.builder()
                 .conversation(conversation).sender(sender).content(content)
                 .mediaUrl(mediaUrl).mediaType(mediaType).replyToMessage(replyTo).build());
         LocalDateTime sentAt = message.getCreatedAt() == null ? LocalDateTime.now() : message.getCreatedAt();
         messageRepository.updateLastMessageAt(conversationId, sentAt);
-        notificationService.createNotification(recipient, sender, Notification.Type.MESSAGE, null,
-                sender.getFullName() + " đã gửi cho bạn một tin nhắn");
+        boolean group = conversation.getConversationType() == Conversation.Type.GROUP;
+        String notice = group
+                ? sender.getFullName() + " đã gửi tin nhắn trong nhóm " + conversation.getTitle()
+                : sender.getFullName() + " đã gửi cho bạn một tin nhắn";
         participantRepository.unhideForAllParticipants(conversationId);
         DirectMessageResponse response = toMessageResponse(message, sender.getId());
-        eventPublisher.publishEvent(new DirectMessageSent(conversationId, recipient.getId(), response));
+        for (User recipient : recipients) {
+            notificationService.createNotification(recipient, sender, Notification.Type.MESSAGE, null, notice);
+            eventPublisher.publishEvent(new DirectMessageSent(conversationId, recipient.getId(), response));
+        }
         return response;
     }
 
@@ -312,16 +366,38 @@ public class DirectMessageService {
         }
     }
 
+    private List<User> otherUsers(Conversation conversation, Long userId) {
+        if (conversation.getConversationType() == Conversation.Type.GROUP) {
+            return participantRepository.findByConversationIdAndUserIdNot(conversation.getId(), userId).stream()
+                    .map(ConversationParticipant::getUser)
+                    .toList();
+        }
+        User other = conversation.getUserLow().getId().equals(userId)
+                ? conversation.getUserHigh() : conversation.getUserLow();
+        return List.of(other);
+    }
+
     private ConversationResponse toConversationResponse(Conversation conversation, Long currentUserId,
                                                           DirectMessageSummaryResponse lastMessage,
-                                                          long unreadCount, String otherParticipantNickname) {
-        User other = conversation.getUserLow().getId().equals(currentUserId)
-                ? conversation.getUserHigh() : conversation.getUserLow();
-        return ConversationResponse.builder().id(conversation.getId())
-                .otherParticipant(PostService.mapToUserSummary(other))
-                .otherParticipantNickname(otherParticipantNickname).lastMessage(lastMessage)
-                .unreadCount(unreadCount).lastMessageAt(conversation.getLastMessageAt())
-                .createdAt(conversation.getCreatedAt()).build();
+                                                          long unreadCount, String otherParticipantNickname,
+                                                          List<UserSummaryResponse> participants) {
+        ConversationResponse.ConversationResponseBuilder builder = ConversationResponse.builder()
+                .id(conversation.getId())
+                .conversationType(conversation.getConversationType() == null
+                        ? Conversation.Type.DIRECT : conversation.getConversationType())
+                .title(conversation.getTitle())
+                .participants(participants)
+                .otherParticipantNickname(otherParticipantNickname)
+                .lastMessage(lastMessage)
+                .unreadCount(unreadCount)
+                .lastMessageAt(conversation.getLastMessageAt())
+                .createdAt(conversation.getCreatedAt());
+        if (conversation.getConversationType() != Conversation.Type.GROUP && conversation.getUserLow() != null) {
+            User other = conversation.getUserLow().getId().equals(currentUserId)
+                    ? conversation.getUserHigh() : conversation.getUserLow();
+            builder.otherParticipant(PostService.mapToUserSummary(other));
+        }
+        return builder.build();
     }
 
     private DirectMessage findAccessibleMessage(Long conversationId, Long messageId, Long userId) {

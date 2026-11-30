@@ -1,6 +1,7 @@
 package com.minisocial.repository;
 
 import com.minisocial.entity.ConversationParticipant;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +19,9 @@ public interface ConversationParticipantRepository extends JpaRepository<Convers
     List<ConversationParticipant> findByUserIdAndConversationIdIn(Long userId, Collection<Long> conversationIds);
 
     List<ConversationParticipant> findByConversationIdAndUserIdNot(Long conversationId, Long userId);
+
+    @EntityGraph(attributePaths = {"user", "conversation"})
+    List<ConversationParticipant> findByConversationIdIn(Collection<Long> conversationIds);
 
     @Modifying
     @Query(value = "INSERT IGNORE INTO conversation_participants " +

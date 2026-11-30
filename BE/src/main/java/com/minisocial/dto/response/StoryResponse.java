@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 @Data
 @Builder
@@ -18,5 +19,7 @@ public class StoryResponse {
     private Post.Visibility visibility;
     private LocalDateTime expiresAt;
     private long viewCount;
+    private Map<String, Long> reactionCounts;
+    private String currentUserReaction;
     private LocalDateTime createdAt;
 }

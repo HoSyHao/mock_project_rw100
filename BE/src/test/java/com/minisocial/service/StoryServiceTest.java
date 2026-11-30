@@ -8,6 +8,7 @@ import com.minisocial.entity.User;
 import com.minisocial.exception.AppException;
 import com.minisocial.repository.FollowRepository;
 import com.minisocial.repository.FriendshipRepository;
+import com.minisocial.repository.StoryReactionRepository;
 import com.minisocial.repository.StoryRepository;
 import com.minisocial.repository.StoryViewRepository;
 import com.minisocial.repository.UserBlockRepository;
@@ -38,6 +39,7 @@ class StoryServiceTest {
 
     @Mock private StoryRepository storyRepository;
     @Mock private StoryViewRepository storyViewRepository;
+    @Mock private StoryReactionRepository storyReactionRepository;
     @Mock private FriendshipRepository friendshipRepository;
     @Mock private FollowRepository followRepository;
     @Mock private UserBlockRepository userBlockRepository;

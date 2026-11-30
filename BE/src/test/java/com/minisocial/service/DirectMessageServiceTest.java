@@ -7,6 +7,7 @@ import com.minisocial.entity.DirectMessageReaction;
 import com.minisocial.entity.User;
 import com.minisocial.exception.AppException;
 import com.minisocial.repository.ConversationParticipantRepository;
+import com.minisocial.repository.FriendshipRepository;
 import com.minisocial.repository.ConversationRepository;
 import com.minisocial.repository.DirectMessageRepository;
 import com.minisocial.repository.DirectMessageReactionRepository;
@@ -51,6 +52,7 @@ class DirectMessageServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private UserBlockRepository userBlockRepository;
+    @Mock private FriendshipRepository friendshipRepository;
     @Mock private SecurityUtils securityUtils;
     @Mock private NotificationService notificationService;
     @Mock private ApplicationEventPublisher eventPublisher;

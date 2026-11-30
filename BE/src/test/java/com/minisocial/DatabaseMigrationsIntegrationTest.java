@@ -60,7 +60,10 @@ class DatabaseMigrationsIntegrationTest {
                 "SELECT version FROM flyway_schema_history WHERE success = 1 " +
                         "ORDER BY installed_rank DESC LIMIT 1", String.class);
 
-        assertEquals("27", latestVersion);
+        assertEquals("29", latestVersion);
+        assertTrue(tableExists("story_reactions"));
+        assertTrue(columnExists("conversations", "conversation_type"));
+        assertTrue(columnExists("conversations", "title"));
         assertTrue(columnExists("posts", "feeling"));
         assertTrue(columnExists("users", "is_private"));
         assertTrue(columnExists("follows", "status"));
