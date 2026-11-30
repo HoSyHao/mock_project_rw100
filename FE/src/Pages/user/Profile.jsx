@@ -378,24 +378,13 @@ const isBlockedProfile =
         bio: "Người dùng MiniSocial.",
       };
 
-  // ẨN THÔNG TIN RIÊNG TƯ KHI XEM NGƯỜI KHÁC
   const user = {
     ...viewedProfile,
-    email: isOwnProfile
-      ? viewedProfile.email
-      : "Chưa công khai",
-
-    phone: isOwnProfile
-      ? viewedProfile.phone
-      : "Chưa công khai",
-
-    birthday: isOwnProfile
-      ? viewedProfile.birthday
-      : "Chưa công khai",
-
-    address: isOwnProfile
-      ? viewedProfile.address
-      : "Chưa công khai",
+    fullName: viewedProfile.fullName || viewedName,
+    email: viewedProfile.email || "Chưa cập nhật",
+    phone: viewedProfile.phone || "Chưa cập nhật",
+    gender: viewedProfile.gender || "Chưa cập nhật",
+    address: viewedProfile.address || "Chưa cập nhật",
   };
 
   // ĐỒNG BỘ HỒ SƠ VÀ BÀI VIẾT
@@ -648,7 +637,7 @@ if (
   )}
 </div>       
    <h2>{user.fullName}</h2>
-          <p className="profile-email">{isOwnProfile ? user.email : "Trang cá nhân"}</p>
+          <p className="profile-email">{user.email}</p>
           <span className="profile-badge">Thành viên</span>
           {/* TƯƠNG TÁC VỚI NGƯỜI DÙNG KHÁC */}
 {!isOwnProfile && (
