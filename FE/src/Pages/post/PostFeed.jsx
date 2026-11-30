@@ -27,11 +27,15 @@ import {
   isBlockedBetween,
 } from "../../utils/friendUtils";
 import {
-  STORY_REACTIONS,
   sendStoryReply,
-  storyReactionOf,
   withStoryReaction,
 } from "../../utils/storyActions";
+import ReactionPicker from "../../Components/ReactionPicker";
+import {
+  formatReactionStat,
+  myReaction,
+  toggleReaction,
+} from "../../utils/reactions";
 
 const POSTS_KEY = "miniSocialPosts";
 const REPORTS_KEY = "miniSocialReports";
@@ -681,17 +685,38 @@ const saveStories = (next) => {
   window.dispatchEvent(new Event("miniSocialStoriesUpdated"));
 };
 
-const handleReactStory = (emoji) => {
+const handleReactStory = (type) => {
   if (!activeStory || isOwnStory(activeStory)) return;
 
-  saveStories(
-    withStoryReaction(
-      getStories(),
-      activeStory.id,
-      CURRENT_USER_ID,
-      emoji,
-    ),
+  const previous = myReaction(activeStory, CURRENT_USER_ID);
+  const next = withStoryReaction(
+    getStories(),
+    activeStory.id,
+    CURRENT_USER_ID,
+    type,
   );
+
+  saveStories(next);
+
+  const updated = next.find(
+    (story) => String(story.id) === String(activeStory.id),
+  );
+  const current = myReaction(updated, CURRENT_USER_ID);
+  const author = getStoryAccount(activeStory);
+
+  if (
+    current &&
+    current.type !== previous?.type &&
+    author &&
+    String(author.id) !== String(CURRENT_USER_ID)
+  ) {
+    addNotification({
+      type: "story",
+      senderId: CURRENT_USER_ID,
+      receiverId: author.id,
+      message: `đã thả ${current.label} vào tin của bạn.`,
+    });
+  }
 };
 
 const handleReplyStory = (event) => {
@@ -1366,11 +1391,6 @@ const isPostSaved = (post) =>
   getInteractionIds(post, "savedBy", "isSaved")
     .includes(String(CURRENT_USER_ID));
 
-// KIỂM TRA ĐÃ LIKE
-const isPostLiked = (post) =>
-  getInteractionIds(post, "likedBy", "liked")
-    .includes(String(CURRENT_USER_ID));
-
     // GỬI THÔNG BÁO CHO CHỦ BÀI VIẾT
 const notifyPostOwner = (
   post,
@@ -1433,8 +1453,8 @@ const handleSavePost = (id) => {
   );
 };
 
-// THÍCH HOẶC BỎ THÍCH
-const handleLike = (id) => {
+// THẢ HOẶC ĐỔI CẢM XÚC BÀI VIẾT
+const handleReact = (id, type) => {
   const currentPosts = getPosts();
 
   const target = currentPosts.find(
@@ -1446,46 +1466,28 @@ const handleLike = (id) => {
     return;
   }
 
-  const userId = String(CURRENT_USER_ID);
+  const previous = myReaction(target, CURRENT_USER_ID);
 
-  const alreadyLiked = isPostLiked(target);
-
-  const success = updatePosts((previous) =>
-    previous.map((post) => {
-      if (String(post.id) !== String(id)) {
-        return post;
-      }
-
-      const likedBy = getInteractionIds(
-        post,
-        "likedBy",
-        "liked"
-      );
-
-      const currentCount = Number(post.likeCount) || 0;
-
-      return {
-        ...post,
-
-        likedBy: alreadyLiked
-          ? likedBy.filter((item) => item !== userId)
-          : [...new Set([...likedBy, userId])],
-
-        likeCount: alreadyLiked
-          ? Math.max(0, currentCount - 1)
-          : currentCount + 1,
-      };
-    })
+  const success = updatePosts((posts) =>
+    posts.map((post) =>
+      String(post.id) === String(id)
+        ? toggleReaction(post, CURRENT_USER_ID, type)
+        : post,
+    ),
   );
 
   if (!success) return;
 
-  // CHỈ GỬI THÔNG BÁO KHI THÍCH
-  if (!alreadyLiked) {
+  const updated = getPosts().find(
+    (post) => String(post.id) === String(id),
+  );
+  const current = myReaction(updated, CURRENT_USER_ID);
+
+  if (current && current.type !== previous?.type) {
     notifyPostOwner(
       target,
       "like",
-      "đã thích bài viết của bạn."
+      `đã thả ${current.label} vào bài viết của bạn.`,
     );
   }
 };
@@ -2729,22 +2731,12 @@ const handleHideSuggestion = (user) => {
 
       {!isOwnStory(activeStory) && (
         <form className="feed-story-dock" onSubmit={handleReplyStory} onClick={(event) => event.stopPropagation()}>
-          <div className="feed-story-reactions">
-            {STORY_REACTIONS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                className={
-                  storyReactionOf(activeStory, CURRENT_USER_ID) === emoji
-                    ? "selected"
-                    : ""
-                }
-                onClick={() => handleReactStory(emoji)}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
+          <ReactionPicker
+            mode="inline"
+            tone="dark"
+            current={myReaction(activeStory, CURRENT_USER_ID)?.type || ""}
+            onSelect={handleReactStory}
+          />
           <input
             type="text"
             maxLength={500}
@@ -2983,7 +2975,7 @@ const handleHideSuggestion = (user) => {
                   {/* THỐNG KÊ */}
                   <div className="post-statistics">
                     <span onClick={() => openPostDetail(post)} className="post-stat-clickable">
-                      👍 {Number(post.likeCount) || 0} lượt thích
+                      {formatReactionStat(post)}
                     </span>
 
                     <span onClick={() => handleToggleComments(post.id)} className="post-stat-clickable">{comments.length} bình luận</span>
@@ -2991,13 +2983,10 @@ const handleHideSuggestion = (user) => {
 
                   {/* TƯƠNG TÁC */}
                   <div className="facebook-post-actions">
-                    <button
-                      type="button"
-                      className={isPostLiked(post) ? "liked" : ""}
-                      onClick={() => handleLike(post.id)}
-                    >
-                      👍 {isPostLiked(post) ? "Đã thích" : "Thích"}
-                    </button>
+                    <ReactionPicker
+                      current={myReaction(post, CURRENT_USER_ID)?.type || ""}
+                      onSelect={(type) => handleReact(post.id, type)}
+                    />
 
                     <button
                       type="button"
@@ -3310,6 +3299,16 @@ const handleHideSuggestion = (user) => {
         {normalizePostMedia(selectedPost).map((item, index) =>
           renderMediaItem(item, index, "post-detail-image"),
         )}
+      </div>
+
+      <div className="post-statistics">
+        <span>{formatReactionStat(selectedPost)}</span>
+      </div>
+      <div className="facebook-post-actions">
+        <ReactionPicker
+          current={myReaction(selectedPost, CURRENT_USER_ID)?.type || ""}
+          onSelect={(type) => handleReact(selectedPost.id, type)}
+        />
       </div>
 
       {searchParams.get("showComments") === "1" && (

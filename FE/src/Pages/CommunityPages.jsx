@@ -24,11 +24,16 @@ import {
   cancelFriendRequest,
 } from "../utils/friendUtils";
 import {
-  STORY_REACTIONS,
   sendStoryReply,
-  storyReactionOf,
   withStoryReaction,
 } from "../utils/storyActions";
+import ReactionPicker, { ReactionChips } from "../Components/ReactionPicker";
+import {
+  commitPostReaction,
+  formatReactionStat,
+  myReaction,
+  nextReactions,
+} from "../utils/reactions";
 
 const PROFILE_KEY = "miniSocialProfile";
 const PROFILE_EVENT = "miniSocialProfileUpdated";
@@ -324,14 +329,15 @@ const isStorySeen = (story) => {
     setStoryReply("");
   };
 
-  const handleStoryReaction = (emoji) => {
+  const handleStoryReaction = (type) => {
     if (!active || isOwnStory(active)) return;
 
+    const previous = myReaction(active, currentUserId);
     const next = withStoryReaction(
       readStories(),
       active.id,
       currentUserId,
-      emoji,
+      type,
     );
 
     localStorage.setItem(STORY_KEY, JSON.stringify(next));
@@ -339,6 +345,23 @@ const isStorySeen = (story) => {
     window.dispatchEvent(new Event(STORY_EVENT));
     const updated = next.find((item) => String(item.id) === String(active.id));
     if (updated) setActive(updated);
+
+    const current = myReaction(updated, currentUserId);
+    const author = getStoryAccount(active);
+
+    if (
+      current &&
+      current.type !== previous?.type &&
+      author &&
+      String(author.id) !== String(currentUserId)
+    ) {
+      addNotification({
+        type: "story",
+        senderId: currentUserId,
+        receiverId: author.id,
+        message: `đã thả ${current.label} vào tin của bạn.`,
+      });
+    }
   };
 
   const handleStoryReply = (event) => {
@@ -1085,22 +1108,12 @@ const friendStories = stories
 
             {!isOwnStory(active) && (
               <form className="story-reply-form" onSubmit={handleStoryReply}>
-                <div className="feed-story-reactions">
-                  {STORY_REACTIONS.map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      className={
-                        storyReactionOf(active, currentUserId) === emoji
-                          ? "selected"
-                          : ""
-                      }
-                      onClick={() => handleStoryReaction(emoji)}
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
+                <ReactionPicker
+                  mode="inline"
+                  tone="dark"
+                  current={myReaction(active, currentUserId)?.type || ""}
+                  onSelect={handleStoryReaction}
+                />
                 <input
                   type="text"
                   maxLength={500}
@@ -1887,7 +1900,7 @@ const handleCancelRequest = (person) => {
                     {/* THỐNG KÊ */}
                     <div className="explore-post-stats">
                       <span>
-                        👍 {Number(post.likeCount) || 0}
+                        {formatReactionStat(post, false)}
                       </span>
 
                       <span>
@@ -1896,6 +1909,49 @@ const handleCancelRequest = (person) => {
                           ? post.comments.length
                           : 0}
                       </span>
+                    </div>
+
+                    <div className="explore-post-actions">
+                      <ReactionPicker
+                        current={myReaction(post, currentUserId)?.type || ""}
+                        onSelect={(type) => {
+                          const result = commitPostReaction(
+                            post.id,
+                            currentUserId,
+                            type,
+                          );
+
+                          if (!result) {
+                            alert("Không thể thả cảm xúc cho bài viết này!");
+                            return;
+                          }
+
+                          if (
+                            result.current &&
+                            result.current.type !== result.previous?.type
+                          ) {
+                            const owner = MOCK_ACCOUNTS.find((account) =>
+                              post.authorId != null
+                                ? String(account.id) === String(post.authorId)
+                                : account.fullName === post.author,
+                            );
+
+                            if (
+                              owner &&
+                              String(owner.id) !== String(currentUserId) &&
+                              !isBlockedBetween(currentUserId, owner.id)
+                            ) {
+                              addNotification({
+                                type: "like",
+                                senderId: currentUserId,
+                                receiverId: owner.id,
+                                postId: post.id,
+                                message: `đã thả ${result.current.label} vào bài viết của bạn.`,
+                              });
+                            }
+                          }
+                        }}
+                      />
                     </div>
 
                     {/* XEM VÀ TƯƠNG TÁC */}
@@ -1976,6 +2032,7 @@ export function Messages() {
     }
   });
   const [mediaViewer, setMediaViewer] = useState(null);
+  const [reactionMenuId, setReactionMenuId] = useState("");
 
   const [newContact, setNewContact] = useState("");
   const [showNewChat, setShowNewChat] = useState(false);
@@ -2605,6 +2662,62 @@ if (persistMessages([...current, nextMessage])) {
 }
 };
 
+const reactToMessage = (id, type) => {
+  if (
+    isGroupConversation(selected)
+      ? !groups
+          .find((group) => group.id === selected)
+          ?.memberIds?.map(String)
+          .includes(currentUserId)
+      : !canChatWith(selected)
+  ) {
+    return;
+  }
+
+  const current = readData(storeKey);
+  const target = current.find((message) => message.id === id);
+
+  if (
+    !target ||
+    !belongsToConversation(target, selected) ||
+    isDeletedForMe(target) ||
+    target.recalled
+  ) {
+    return;
+  }
+
+  const previous = myReaction(target, currentUserId);
+  const reactions = nextReactions(target.reactions, currentUserId, type);
+
+  if (
+    !persistMessages(
+      current.map((message) =>
+        message.id === id ? { ...message, reactions } : message,
+      ),
+    )
+  ) {
+    return;
+  }
+
+  const currentReaction = reactions.find(
+    (item) => item.userId === currentUserId,
+  );
+
+  if (
+    currentReaction &&
+    currentReaction.type !== previous?.type &&
+    String(target.senderId) !== currentUserId
+  ) {
+    addNotification({
+      type: "message",
+      senderId: currentUserId,
+      receiverId: target.senderId,
+      messageId: target.id,
+      message: `đã thả ${currentReaction.label} vào tin nhắn của bạn.`,
+    });
+  }
+};
+
 // THU HỒI TIN NHẮN
 const recall = (id) => {
   if (
@@ -2959,6 +3072,7 @@ const remove = (id) => {
 </div>
 
                       {/* TIN NHẮN */}
+                      <div className={`message-stack ${mine ? "mine" : ""}`}>
                       <div
                         className={`message-bubble ${
                           mine ? "mine" : ""
@@ -3023,6 +3137,21 @@ const remove = (id) => {
                         <small>{message.time}</small>
 
                         <div className="message-actions">
+                          {!message.recalled && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReactionMenuId((current) =>
+                                  current === message.id ? "" : message.id,
+                                )
+                              }
+                            >
+                              {myReaction(message, currentUserId)?.emoji ||
+                                "😊"}{" "}
+                              Cảm xúc
+                            </button>
+                          )}
+
                           {mine &&
                             !message.recalled && (
                               <button
@@ -3044,6 +3173,30 @@ const remove = (id) => {
                             Xóa
                           </button>
                         </div>
+
+                        {!message.recalled &&
+                          reactionMenuId === message.id && (
+                            <ReactionPicker
+                              mode="inline"
+                              tone="light"
+                              current={
+                                myReaction(message, currentUserId)?.type || ""
+                              }
+                              onSelect={(type) =>
+                                reactToMessage(message.id, type)
+                              }
+                            />
+                          )}
+                      </div>
+
+                      {!message.recalled && (
+                        <ReactionChips
+                          entity={message}
+                          onSelect={(type) =>
+                            reactToMessage(message.id, type)
+                          }
+                        />
+                      )}
                       </div>
                     </div>
                   );

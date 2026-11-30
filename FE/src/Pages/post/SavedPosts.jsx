@@ -14,6 +14,13 @@ import {
   getFriendIds,
   isBlockedBetween,
 } from "../../utils/friendUtils";
+import { addNotification } from "../notification/notificationUtils";
+import ReactionPicker from "../../Components/ReactionPicker";
+import {
+  commitPostReaction,
+  formatReactionStat,
+  myReaction,
+} from "../../utils/reactions";
 
 const STORAGE_KEY = "miniSocialPosts";
 const POSTS_EVENT = "miniSocialPostsUpdated";
@@ -400,6 +407,50 @@ const getProfileLink = (name, authorId) => {
     return searchableText.includes(keyword);
   });
 
+const handleSavedReact = (post, type) => {
+  const account = getCurrentAccount();
+
+  if (
+    !account ||
+    !isUser(account) ||
+    String(account.id) !== String(currentAccount?.id)
+  ) {
+    alert("Bạn không có quyền thực hiện thao tác này!");
+    return;
+  }
+
+  const result = commitPostReaction(post.id, account.id, type);
+
+  if (!result) {
+    alert("Không thể thả cảm xúc cho bài viết này!");
+    return;
+  }
+
+  setPosts(readSavedPosts(account));
+
+  if (!result.current || result.current.type === result.previous?.type) {
+    return;
+  }
+
+  const owner = findAuthorAccount(post.author, post.authorId);
+
+  if (
+    !owner ||
+    String(owner.id) === String(account.id) ||
+    isBlockedBetween(account.id, owner.id)
+  ) {
+    return;
+  }
+
+  addNotification({
+    type: "like",
+    senderId: account.id,
+    receiverId: owner.id,
+    postId: post.id,
+    message: `đã thả ${result.current.label} vào bài viết của bạn.`,
+  });
+};
+
   // BỎ LƯU BÀI VIẾT THEO TÀI KHOẢN
 const handleUnsave = (id) => {
   const account = getCurrentAccount();
@@ -785,7 +836,7 @@ const handleUnsave = (id) => {
                     {/* THỐNG KÊ */}
                     <div className="saved-post-statistics">
                       <span>
-                        👍 {Number(post.likeCount) || 0} lượt thích
+                        {formatReactionStat(post)}
                       </span>
 
                       <span>
@@ -795,6 +846,12 @@ const handleUnsave = (id) => {
 
                     {/* FOOTER */}
                     <div className="saved-post-footer">
+                      <ReactionPicker
+                        current={
+                          myReaction(post, currentAccount?.id)?.type || ""
+                        }
+                        onSelect={(type) => handleSavedReact(post, type)}
+                      />
                       <span>🔖 Đã lưu</span>
 
                       <Link

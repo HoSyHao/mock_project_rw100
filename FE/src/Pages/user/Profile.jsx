@@ -30,6 +30,13 @@ import {
   reportUser,
   reportPost,
 } from "../../utils/userReports";
+import { addNotification } from "../notification/notificationUtils";
+import ReactionPicker from "../../Components/ReactionPicker";
+import {
+  commitPostReaction,
+  formatReactionStat,
+  myReaction,
+} from "../../utils/reactions";
 
 const PROFILE_KEY = "miniSocialProfile";
 const PROFILE_EVENT = "miniSocialProfileUpdated";
@@ -514,6 +521,42 @@ const handleSubmitUserReport = (event) => {
   alert("Đã gửi báo cáo người dùng. Quản trị viên sẽ xem xét.");
 };
 
+const handleProfileReact = (post, type) => {
+  if (!isUser(currentAccount)) {
+    alert("Bạn không có quyền thực hiện chức năng này!");
+    return;
+  }
+
+  const result = commitPostReaction(post.id, currentAccount.id, type);
+
+  if (!result) {
+    alert("Không thể thả cảm xúc cho bài viết này!");
+    return;
+  }
+
+  if (!result.current || result.current.type === result.previous?.type) {
+    return;
+  }
+
+  const owner = findPostAuthor(post);
+
+  if (
+    !owner ||
+    String(owner.id) === String(currentAccount.id) ||
+    isBlockedBetween(currentAccount.id, owner.id)
+  ) {
+    return;
+  }
+
+  addNotification({
+    type: "like",
+    senderId: currentAccount.id,
+    receiverId: owner.id,
+    postId: post.id,
+    message: `đã thả ${result.current.label} vào bài viết của bạn.`,
+  });
+};
+
 const handleReportProfilePost = (post) => {
   const reason = window.prompt(
     "Lý do báo cáo bài viết (Spam, Quấy rối, Nội dung không phù hợp, Lý do khác):",
@@ -919,7 +962,16 @@ if (
   </div>
 )}
 
+        <div className="profile-post-stats">
+          {formatReactionStat(post)}
+        </div>
+
         <div className="profile-post-links">
+          <ReactionPicker
+            current={myReaction(post, currentAccount.id)?.type || ""}
+            onSelect={(type) => handleProfileReact(post, type)}
+          />
+
           <Link
             to={`/feed?postId=${post.id}`}
             className="profile-view-post"

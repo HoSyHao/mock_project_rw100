@@ -1,40 +1,26 @@
 import { addNotification } from "../Pages/notification/notificationUtils";
+import {
+    myReaction,
+    REACTIONS,
+    toggleReaction,
+} from "./reactions";
 
-export const STORY_REACTIONS = ["❤️", "😂", "😮", "😢", "😡"];
+export const STORY_REACTIONS = REACTIONS.map((item) => item.emoji);
 
 export const MESSAGE_KEY = "miniSocialMessagesV2";
 export const MESSAGE_EVENT = "miniSocialMessagesUpdated";
 
 export function storyReactionOf(story, userId) {
-    const reactions = Array.isArray(story?.reactions) ? story.reactions : [];
-
-    return (
-        reactions.find((item) => String(item.userId) === String(userId))
-            ?.emoji || ""
-    );
+    return myReaction(story, userId)?.emoji || "";
 }
 
-export function withStoryReaction(stories, storyId, userId, emoji) {
+export function withStoryReaction(stories, storyId, userId, typeOrEmoji) {
     return stories.map((story) => {
         if (String(story.id) !== String(storyId)) {
             return story;
         }
 
-        const reactions = Array.isArray(story.reactions) ? story.reactions : [];
-        const mine = reactions.find(
-            (item) => String(item.userId) === String(userId),
-        );
-        const rest = reactions.filter(
-            (item) => String(item.userId) !== String(userId),
-        );
-
-        return {
-            ...story,
-            reactions:
-                mine?.emoji === emoji
-                    ? rest
-                    : [...rest, { userId: String(userId), emoji }],
-        };
+        return toggleReaction(story, userId, typeOrEmoji);
     });
 }
 
