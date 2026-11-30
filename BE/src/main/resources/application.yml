@@ -78,6 +78,11 @@ app:
     refresh-cookie-same-site: ${AUTH_REFRESH_COOKIE_SAME_SITE:Lax}
     oauth:
       callback-url: ${OAUTH_CALLBACK_URL:${FRONTEND_URL:http://localhost:5173}/oauth/callback}
+  admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
+    full-name: ${ADMIN_FULL_NAME:Quản trị viên}
+    username: ${ADMIN_USERNAME:admin}
 
 logging:
   level:

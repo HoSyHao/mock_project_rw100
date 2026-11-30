@@ -44,7 +44,7 @@ class OAuthLoginHandlersTest {
         when(allowedOriginPolicy.getOrigins()).thenReturn(List.of("http://localhost:5173"));
         OAuthLoginHandlers handlers = new OAuthLoginHandlers(oauthIdentityService, authService,
                 authCookieService, allowedOriginPolicy, "http://localhost:5173/oauth/callback",
-                new StandardEnvironment());
+                new StandardEnvironment(), true);
         handlers.validateCallbackUrl();
         User user = User.builder().id(42L).isEmailVerified(true).isActive(true).build();
         when(oauthIdentityService.resolveOrCreate(any(ExternalOAuthProfile.class))).thenReturn(user);
@@ -79,7 +79,7 @@ class OAuthLoginHandlersTest {
     void sendsGenericFailureRedirectAndClearsTransientSession() throws Exception {
         OAuthLoginHandlers handlers = new OAuthLoginHandlers(oauthIdentityService, authService,
                 authCookieService, allowedOriginPolicy, "http://localhost:5173/oauth/callback",
-                new StandardEnvironment());
+                new StandardEnvironment(), false);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setSession(new MockHttpSession());
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -95,7 +95,7 @@ class OAuthLoginHandlersTest {
     void requiresApplicationEmailVerificationForFacebookBeforeIssuingCookie() throws Exception {
         OAuthLoginHandlers handlers = new OAuthLoginHandlers(oauthIdentityService, authService,
                 authCookieService, allowedOriginPolicy, "http://localhost:5173/oauth/callback",
-                new StandardEnvironment());
+                new StandardEnvironment(), true);
         User user = User.builder().id(42L).email("person@example.com").isEmailVerified(false).build();
         when(oauthIdentityService.resolveOrCreate(any(ExternalOAuthProfile.class))).thenReturn(user);
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -121,9 +121,19 @@ class OAuthLoginHandlersTest {
         when(allowedOriginPolicy.getOrigins()).thenReturn(List.of("http://localhost:5173"));
         OAuthLoginHandlers handlers = new OAuthLoginHandlers(oauthIdentityService, authService,
                 authCookieService, allowedOriginPolicy, "https://attacker.example/oauth/callback",
-                new StandardEnvironment());
+                new StandardEnvironment(), true);
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, handlers::validateCallbackUrl);
+    }
+
+    @Test
+    void productionAllowsInsecureCallbackWhenOauthIsDisabled() {
+        StandardEnvironment production = new StandardEnvironment();
+        production.setActiveProfiles("prod");
+        OAuthLoginHandlers handlers = new OAuthLoginHandlers(oauthIdentityService, authService,
+                authCookieService, allowedOriginPolicy, "http://localhost:5173/oauth/callback", production, false);
+
+        handlers.validateCallbackUrl();
     }
 
     @Test
@@ -131,7 +141,7 @@ class OAuthLoginHandlersTest {
         StandardEnvironment production = new StandardEnvironment();
         production.setActiveProfiles("prod");
         OAuthLoginHandlers handlers = new OAuthLoginHandlers(oauthIdentityService, authService,
-                authCookieService, allowedOriginPolicy, "http://localhost:5173/oauth/callback", production);
+                authCookieService, allowedOriginPolicy, "http://localhost:5173/oauth/callback", production, true);
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, handlers::validateCallbackUrl);
     }

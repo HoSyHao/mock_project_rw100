@@ -7,10 +7,12 @@ import com.minisocial.entity.Friendship;
 import com.minisocial.entity.Post;
 import com.minisocial.entity.PostMedia;
 import com.minisocial.entity.Story;
+import com.minisocial.entity.StoryReaction;
 import com.minisocial.entity.User;
 import com.minisocial.exception.AppException;
 import com.minisocial.repository.FriendshipRepository;
 import com.minisocial.repository.FollowRepository;
+import com.minisocial.repository.StoryReactionRepository;
 import com.minisocial.repository.StoryRepository;
 import com.minisocial.repository.StoryViewRepository;
 import com.minisocial.repository.UserBlockRepository;
@@ -26,6 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -37,6 +42,7 @@ public class StoryService {
 
     private final StoryRepository storyRepository;
     private final StoryViewRepository storyViewRepository;
+    private final StoryReactionRepository storyReactionRepository;
     private final FriendshipRepository friendshipRepository;
     private final FollowRepository followRepository;
     private final UserBlockRepository userBlockRepository;
@@ -96,7 +102,7 @@ public class StoryService {
                 .isDeleted(false)
                 .build();
         storyRepository.save(story);
-        return toResponse(story, 0);
+        return toResponse(story, 0, emptyReactionCounts(), null);
     }
 
     @Transactional(readOnly = true)
@@ -111,7 +117,33 @@ public class StoryService {
                     .collect(Collectors.toMap(
                             StoryViewRepository.StoryViewCount::getStoryId,
                             StoryViewRepository.StoryViewCount::getViewCount));
-        return stories.map(story -> toResponse(story, viewCounts.getOrDefault(story.getId(), 0L)));
+        ReactionState reactions = reactionState(storyIds, currentUserId);
+        return stories.map(story -> toResponse(story, viewCounts.getOrDefault(story.getId(), 0L),
+                reactions.counts().getOrDefault(story.getId(), emptyReactionCounts()),
+                reactions.current().get(story.getId())));
+    }
+
+    @Transactional
+    public StoryResponse setReaction(Long storyId, StoryReaction.Type reactionType) {
+        if (reactionType == null) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Cảm xúc không hợp lệ");
+        }
+        User currentUser = securityUtils.getCurrentUser();
+        Story story = visibleStory(storyId, currentUser.getId());
+        int inserted = storyReactionRepository.insertIfAbsent(storyId, currentUser.getId(),
+                reactionType.name(), LocalDateTime.now());
+        if (inserted == 0) {
+            storyReactionRepository.updateReactionType(storyId, currentUser.getId(), reactionType.name());
+        }
+        return singleStoryResponse(story, currentUser.getId());
+    }
+
+    @Transactional
+    public StoryResponse removeReaction(Long storyId) {
+        User currentUser = securityUtils.getCurrentUser();
+        Story story = visibleStory(storyId, currentUser.getId());
+        storyReactionRepository.deleteByStoryIdAndUserId(storyId, currentUser.getId());
+        return singleStoryResponse(story, currentUser.getId());
     }
 
     @Transactional
@@ -176,7 +208,50 @@ public class StoryService {
         }
     }
 
-    private StoryResponse toResponse(Story story, long viewCount) {
+    private Story visibleStory(Long storyId, Long userId) {
+        Story story = storyRepository.findByIdAndIsDeletedFalse(storyId)
+                .filter(item -> item.getExpiresAt().isAfter(LocalDateTime.now()))
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Story không tồn tại hoặc đã hết hạn"));
+        ensureVisibleTo(story, userId);
+        return story;
+    }
+
+    private StoryResponse singleStoryResponse(Story story, Long currentUserId) {
+        long viewCount = storyViewRepository.findViewCounts(List.of(story.getId())).stream()
+                .map(StoryViewRepository.StoryViewCount::getViewCount)
+                .findFirst()
+                .orElse(0L);
+        ReactionState reactions = reactionState(List.of(story.getId()), currentUserId);
+        return toResponse(story, viewCount,
+                reactions.counts().getOrDefault(story.getId(), emptyReactionCounts()),
+                reactions.current().get(story.getId()));
+    }
+
+    private ReactionState reactionState(Collection<Long> storyIds, Long currentUserId) {
+        Map<Long, Map<String, Long>> counts = new HashMap<>();
+        Map<Long, String> current = new HashMap<>();
+        if (storyIds == null || storyIds.isEmpty()) {
+            return new ReactionState(counts, current);
+        }
+        storyReactionRepository.findCountsByStoryIds(storyIds).forEach(row -> {
+            Map<String, Long> storyCounts = counts.computeIfAbsent(row.getStoryId(), ignored -> emptyReactionCounts());
+            storyCounts.put(row.getReactionType().name(), row.getReactionCount());
+        });
+        storyReactionRepository.findByStoryIdInAndUserId(storyIds, currentUserId)
+                .forEach(reaction -> current.put(reaction.getStory().getId(), reaction.getReactionType().name()));
+        return new ReactionState(counts, current);
+    }
+
+    private Map<String, Long> emptyReactionCounts() {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (StoryReaction.Type type : StoryReaction.Type.values()) {
+            counts.put(type.name(), 0L);
+        }
+        return counts;
+    }
+
+    private StoryResponse toResponse(Story story, long viewCount, Map<String, Long> reactionCounts,
+                                     String currentUserReaction) {
         return StoryResponse.builder()
                 .id(story.getId())
                 .author(toUserSummary(story.getAuthor()))
@@ -186,8 +261,13 @@ public class StoryService {
                 .visibility(story.getVisibility())
                 .expiresAt(story.getExpiresAt())
                 .viewCount(viewCount)
+                .reactionCounts(reactionCounts == null ? emptyReactionCounts() : reactionCounts)
+                .currentUserReaction(currentUserReaction)
                 .createdAt(story.getCreatedAt())
                 .build();
+    }
+
+    private record ReactionState(Map<Long, Map<String, Long>> counts, Map<Long, String> current) {
     }
 
     private static UserSummaryResponse toUserSummary(User user) {

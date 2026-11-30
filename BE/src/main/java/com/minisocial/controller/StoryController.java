@@ -1,6 +1,7 @@
 package com.minisocial.controller;
 
 import com.minisocial.dto.request.CreateStoryRequest;
+import com.minisocial.dto.request.SetStoryReactionRequest;
 import com.minisocial.dto.response.ApiResponse;
 import com.minisocial.dto.response.StoryResponse;
 import com.minisocial.dto.response.UserSummaryResponse;
@@ -15,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -67,6 +69,17 @@ public class StoryController {
             @PathVariable Long storyId,
             @PageableDefault(size = 20) Pageable pageable) {
         return ApiResponse.success(storyService.getStoryViewers(storyId, pageable));
+    }
+
+    @PutMapping("/{storyId}/reaction")
+    public ApiResponse<StoryResponse> setReaction(@PathVariable Long storyId,
+                                                  @Valid @RequestBody SetStoryReactionRequest request) {
+        return ApiResponse.success(storyService.setReaction(storyId, request.getReactionType()));
+    }
+
+    @DeleteMapping("/{storyId}/reaction")
+    public ApiResponse<StoryResponse> removeReaction(@PathVariable Long storyId) {
+        return ApiResponse.success(storyService.removeReaction(storyId));
     }
 
     @DeleteMapping("/{storyId}")

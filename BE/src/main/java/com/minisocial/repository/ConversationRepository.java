@@ -18,7 +18,8 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
 
     @Modifying
     @Query(value = "INSERT IGNORE INTO conversations " +
-            "(user_low_id,user_high_id,created_at) VALUES (:userLowId,:userHighId,:createdAt)",
+            "(conversation_type,user_low_id,user_high_id,created_at) " +
+            "VALUES ('DIRECT',:userLowId,:userHighId,:createdAt)",
             nativeQuery = true)
     int insertDirectIfAbsent(@Param("userLowId") Long userLowId,
                              @Param("userHighId") Long userHighId,
@@ -26,26 +27,27 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
 
     @EntityGraph(attributePaths = {"userLow", "userHigh"})
     @Query("SELECT c FROM Conversation c WHERE " +
-            "(c.userLow.id = :userId OR c.userHigh.id = :userId) AND " +
-            "c.userLow.isActive = true AND c.userLow.isEmailVerified = true AND " +
-            "c.userHigh.isActive = true AND c.userHigh.isEmailVerified = true AND " +
             "EXISTS (SELECT p FROM ConversationParticipant p WHERE p.conversation.id = c.id " +
             "AND p.user.id = :userId AND (p.hiddenAt IS NULL OR " +
-            "(c.lastMessageAt IS NOT NULL AND c.lastMessageAt > p.hiddenAt))) AND " +
-            "NOT EXISTS (SELECT b FROM UserBlock b WHERE " +
-            "(b.blocker.id = c.userLow.id AND b.blocked.id = c.userHigh.id) OR " +
-            "(b.blocker.id = c.userHigh.id AND b.blocked.id = c.userLow.id)) " +
+            "(c.lastMessageAt IS NOT NULL AND c.lastMessageAt > p.hiddenAt))) AND (" +
+            "c.conversationType = com.minisocial.entity.Conversation.Type.GROUP OR (" +
+            "c.conversationType = com.minisocial.entity.Conversation.Type.DIRECT AND " +
+            "EXISTS (SELECT low FROM User low WHERE low.id = c.userLow.id AND low.isActive = true AND low.isEmailVerified = true) AND " +
+            "EXISTS (SELECT high FROM User high WHERE high.id = c.userHigh.id AND high.isActive = true AND high.isEmailVerified = true) AND " +
+            "NOT EXISTS (SELECT b FROM UserBlock b WHERE b.blocker.id = c.userLow.id AND b.blocked.id = c.userHigh.id) AND " +
+            "NOT EXISTS (SELECT b2 FROM UserBlock b2 WHERE b2.blocker.id = c.userHigh.id AND b2.blocked.id = c.userLow.id))) " +
             "ORDER BY COALESCE(c.lastMessageAt, c.createdAt) DESC, c.id DESC")
     Page<Conversation> findVisibleByParticipant(@Param("userId") Long userId, Pageable pageable);
 
     @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END FROM Conversation c " +
-            "WHERE c.id = :conversationId AND " +
-            "(c.userLow.id = :userId OR c.userHigh.id = :userId) AND " +
-            "c.userLow.isActive = true AND c.userLow.isEmailVerified = true AND " +
-            "c.userHigh.isActive = true AND c.userHigh.isEmailVerified = true AND " +
-            "NOT EXISTS (SELECT b FROM UserBlock b WHERE " +
-            "(b.blocker.id = c.userLow.id AND b.blocked.id = c.userHigh.id) OR " +
-            "(b.blocker.id = c.userHigh.id AND b.blocked.id = c.userLow.id))")
+            "WHERE c.id = :conversationId AND EXISTS (SELECT p FROM ConversationParticipant p " +
+            "WHERE p.conversation.id = c.id AND p.user.id = :userId) AND (" +
+            "c.conversationType = com.minisocial.entity.Conversation.Type.GROUP OR (" +
+            "c.conversationType = com.minisocial.entity.Conversation.Type.DIRECT AND " +
+            "EXISTS (SELECT low FROM User low WHERE low.id = c.userLow.id AND low.isActive = true AND low.isEmailVerified = true) AND " +
+            "EXISTS (SELECT high FROM User high WHERE high.id = c.userHigh.id AND high.isActive = true AND high.isEmailVerified = true) AND " +
+            "NOT EXISTS (SELECT b FROM UserBlock b WHERE b.blocker.id = c.userLow.id AND b.blocked.id = c.userHigh.id) AND " +
+            "NOT EXISTS (SELECT b2 FROM UserBlock b2 WHERE b2.blocker.id = c.userHigh.id AND b2.blocked.id = c.userLow.id)))")
     boolean isVisibleToParticipant(@Param("conversationId") Long conversationId,
                                    @Param("userId") Long userId);
 }
